@@ -42,13 +42,12 @@ class LyriconApp : Application() {
             }.start()
         }
 
-        // 检查更新：一天一次，后台线程，失败静默；结果挂在 UpdateChecker.result 上给首页/关于页读
+        // 检查更新：每次打开 App 查一次（只问站点一处，轻，不节流）；
+        // 不打开就不查，进程里不做定时轮询。失败静默，结果挂在 UpdateChecker.result 上给首页/设置页读
         runCatching {
-            if (com.liuxiansheng.lyricon.app.util.UpdateChecker.shouldAutoCheck(this)) {
-                Thread {
-                    runCatching { com.liuxiansheng.lyricon.app.util.UpdateChecker.check(this@LyriconApp, force = false) }
-                }.apply { isDaemon = true }.start()
-            }
+            Thread {
+                runCatching { com.liuxiansheng.lyricon.app.util.UpdateChecker.check(this@LyriconApp, force = false) }
+            }.apply { isDaemon = true }.start()
         }
 
         // 绑定 XposedService：设置页写入的开关通过 remote prefs 同步给 SystemUI 进程

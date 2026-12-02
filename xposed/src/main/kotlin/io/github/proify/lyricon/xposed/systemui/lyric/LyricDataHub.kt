@@ -9,10 +9,16 @@
  *   1. LyricPrefs.getLyricStyle()（style 模块）→ LyricStyleBridge.textStyle()（词岛 prefs）；
  *   2. LyricDataProcessor 用搬入的同名引擎（签名一致，style 类型为 LyricTextStyle）；
  *   3. ProviderLyricsPreferences 用词岛 prefs 版本（read 语义一致）。
+ *
+ * 词岛追加（2026-11-29，第 4 处替换）：空源挂起清空。
+ * 语音助手 / 导航播报等非音乐 App 抢占媒体位时，把 providerInfo 推成 null 会清空歌词，
+ * 现改为先挂起 45 秒、期间来真实数据就取消，详见 onActiveProviderChanged 内注释。
  */
 
 package io.github.proify.lyricon.xposed.systemui.lyric
 
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import io.github.proify.lyricon.app.bridge.ProviderLyricPolicy
 import io.github.proify.lyricon.lyric.model.Song
@@ -36,6 +42,26 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object LyricDataHub : ActivePlayerListener {
     private const val TAG = "LyricDataHub"
+
+    /**
+     * 词岛追加（非上游原逻辑）：空源挂起清空。
+     *
+     * 语音助手、导航播报、豆包这类会创建媒体会话的 App 抢占媒体位时，上游会把
+     * providerInfo 推成 null，原实现立刻清空 cachedRawSong / lastPosition，之后只能
+     * 等播放器重新上报 onSongChanged 才恢复：
+     *  - 音乐一直在播、只是被插话：播放器不会重新上报，歌词就一直空着；
+     *  - 音乐暂停中被插话：恢复播放时有的播放器也不上报，同样空着。
+     *
+     * 现在改成「先挂起、后清」：收到空源且手上有歌词数据时，不立即清，只挂一个
+     * 45 秒的定时清空；期间只要来任何一条真实数据（歌曲/文本/位置/跳转），就把
+     * 定时清空取消，歌词原样接着走。真的停歌走人了，45 秒后照旧清干净。
+     * 非 null 的换源完全不受影响（走原逻辑，立即清缓存换新源）。
+     */
+    private const val EMPTY_PROVIDER_CLEAR_DELAY_MS = 45_000L
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** 挂起令牌：每次挂起/取消都自增，定时任务只认自己那一轮的令牌 */
+    @Volatile private var emptyProviderClearToken = 0
 
     private val listeners = CopyOnWriteArraySet<ActivePlayerListener>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -188,6 +214,7 @@ object LyricDataHub : ActivePlayerListener {
     // --- ActivePlayerListener 触发点 ---
 
     @Synchronized override fun onSongChanged(song: Song?) {
+        cancelEmptyProviderClear()
         cancelPendingText()
         isTextMode = false
         cachedRawText = null
@@ -223,6 +250,7 @@ object LyricDataHub : ActivePlayerListener {
     // --- 纯状态透传 (不涉及加工) ---
 
     @Synchronized override fun onReceiveText(text: String?) {
+        cancelEmptyProviderClear()
         if (!isTextMode) {
             versionCounter.incrementAndGet()
             activePipelineJob?.cancel()
@@ -275,11 +303,13 @@ object LyricDataHub : ActivePlayerListener {
     }
 
     override fun onPositionChanged(position: Long) {
+        cancelEmptyProviderClear()
         lastPosition = position
         listeners.forEach { it.onPositionChanged(position) }
     }
 
     @Synchronized override fun onSeekTo(position: Long) {
+        cancelEmptyProviderClear()
         lastPosition = position
         cancelPendingText()
         listeners.forEach { it.onSeekTo(position) }
@@ -293,7 +323,47 @@ object LyricDataHub : ActivePlayerListener {
         listeners.forEach { it.onDisplayRomaChanged(isDisplayRoma) }
     }
 
+    /**
+     * 挂起一次「空源清空」：45 秒内没有真实数据就真的清，来了就取消。
+     * 令牌自增，保证只有最后一次挂起/取消生效，旧定时任务醒来会自己退出。
+     */
+    private fun scheduleEmptyProviderClear() {
+        val token = ++emptyProviderClearToken
+        mainHandler.postDelayed({
+            synchronized(this@LyricDataHub) {
+                if (token != emptyProviderClearToken) return@synchronized
+                if (providerInfo != null) return@synchronized
+                Log.i(TAG, "空源挂起到期，清空歌词缓存")
+                versionCounter.incrementAndGet()
+                activePipelineJob?.cancel()
+                cancelPendingText()
+                cachedRawSong = null
+                cachedRawText = null
+                isTextMode = false
+                lastDispatchSongId = null
+                resendPositionAfterDispatch = false
+                lastPosition = 0
+                providerPolicy = ProviderLyricsPreferences.read(null)
+                listeners.forEach { it.onActiveProviderChanged(null) }
+            }
+        }, EMPTY_PROVIDER_CLEAR_DELAY_MS)
+    }
+
+    /** 取消挂起：只要有真实数据进来，就说明还在唱，不能清 */
+    private fun cancelEmptyProviderClear() {
+        emptyProviderClearToken++
+    }
+
     @Synchronized override fun onActiveProviderChanged(providerInfo: ProviderInfo?) {
+        // 词岛追加（第 4 处替换）：空源不立即清，先挂 45 秒，见文件头说明。
+        if (providerInfo == null && this.providerInfo != null &&
+            (cachedRawSong != null || !cachedRawText.isNullOrEmpty())
+        ) {
+            scheduleEmptyProviderClear()
+            Log.i(TAG, "空源到达：挂起清空 ${EMPTY_PROVIDER_CLEAR_DELAY_MS}ms，保留当前歌词")
+            return
+        }
+        cancelEmptyProviderClear()
         if (this.providerInfo != providerInfo) {
             versionCounter.incrementAndGet()
             activePipelineJob?.cancel()

@@ -445,8 +445,11 @@ object ManualAxisBridge {
             } else {
                 line.words.mapIndexed { wi, w ->
                     val wb = shift(w.beginMs)
-                    val next = line.words.getOrNull(wi + 1)?.let { shift(it.beginMs) } ?: le
-                    val wEnd = next.coerceAtLeast(wb + 1L)
+                    // 轴里已经记了字的结束（新轴）就直接用；旧轴没有这个字段，
+                    // 退回「下一个字的开始 / 这一行的结束」。
+                    val fallbackEnd = line.words.getOrNull(wi + 1)?.let { shift(it.beginMs) } ?: le
+                    val declaredEnd = if (w.endMs > 0L) shift(w.endMs) else fallbackEnd
+                    val wEnd = declaredEnd.coerceAtLeast(wb + 1L)
                     LyricWord(begin = wb, end = wEnd, text = w.text)
                 }
             }

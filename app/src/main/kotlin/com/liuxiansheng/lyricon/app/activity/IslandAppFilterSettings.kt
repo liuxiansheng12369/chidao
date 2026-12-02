@@ -96,21 +96,77 @@ fun IslandLyricAppFilterRows(context: Context) {
         mutableStateOf(MasterPrefs.getString(context, MasterPrefs.KEY_ISLAND_LYRIC_APP_FILTER_BLACK, "").orEmpty())
     }
     var picking by remember { mutableStateOf(0) }
+    var lastMode by remember {
+        mutableStateOf(
+            MasterPrefs.getInt(
+                context,
+                MasterPrefs.KEY_ISLAND_LYRIC_APP_FILTER_LAST_MODE,
+                FILTER_MODE_WHITE
+            ).takeIf { it != FILTER_MODE_OFF } ?: FILTER_MODE_WHITE
+        )
+    }
+    var filterOn by remember {
+        mutableStateOf(
+            MasterPrefs.getBoolean(
+                context,
+                MasterPrefs.KEY_ISLAND_LYRIC_APP_FILTER_ENABLED,
+                mode != FILTER_MODE_OFF
+            )
+        )
+    }
 
-    PrefChoiceRow(
+    // 总开关：开=启用过滤（默认沿用上次模式，没有就白名单），关=模式写 0、只留这一行
+    PrefSwitch(
+        context = context,
+        key = MasterPrefs.KEY_ISLAND_LYRIC_APP_FILTER_ENABLED,
+        default = mode != FILTER_MODE_OFF,
         title = "歌词应用过滤",
-        summary = when (mode) {
-            FILTER_MODE_WHITE -> "仅白名单内的应用能在超级岛显示歌词"
-            FILTER_MODE_BLACK -> "黑名单内的应用不显示歌词"
-            else -> "关闭：所有应用都按原规则出歌词"
+        summary = if (filterOn) {
+            when (mode) {
+                FILTER_MODE_WHITE -> "仅白名单内的应用能在超级岛显示歌词"
+                FILTER_MODE_BLACK -> "黑名单内的应用不显示歌词"
+                else -> "已开启，下面选择白名单或黑名单"
+            }
+        } else {
+            "关闭：所有应用都按原规则出歌词"
         },
-        options = listOf("关闭", "仅白名单", "黑名单"),
-        selectedIndex = mode,
-        onSelectedIndexChange = { i ->
-            mode = i
-            MasterPrefs.setInt(context, MasterPrefs.KEY_ISLAND_LYRIC_APP_FILTER_MODE, i)
+        extraWrite = { on ->
+            filterOn = on
+            if (on) {
+                val restore = if (lastMode == FILTER_MODE_OFF) FILTER_MODE_WHITE else lastMode
+                mode = restore
+                MasterPrefs.setInt(context, MasterPrefs.KEY_ISLAND_LYRIC_APP_FILTER_MODE, restore)
+            } else {
+                if (mode != FILTER_MODE_OFF) {
+                    lastMode = mode
+                    MasterPrefs.setInt(
+                        context,
+                        MasterPrefs.KEY_ISLAND_LYRIC_APP_FILTER_LAST_MODE,
+                        mode
+                    )
+                }
+                mode = FILTER_MODE_OFF
+                MasterPrefs.setInt(context, MasterPrefs.KEY_ISLAND_LYRIC_APP_FILTER_MODE, FILTER_MODE_OFF)
+            }
         }
     )
+
+    if (filterOn) {
+        // 过滤方式：白名单 / 黑名单（两选一，不再是一个三段的横移选择器）
+        PrefChoiceRow(
+            title = "过滤方式",
+            summary = if (mode == FILTER_MODE_BLACK) "黑名单内的应用不显示歌词" else "仅白名单内的应用能显示歌词",
+            options = listOf("仅白名单", "黑名单"),
+            selectedIndex = if (mode == FILTER_MODE_BLACK) 1 else 0,
+            onSelectedIndexChange = { i ->
+                val next = if (i == 1) FILTER_MODE_BLACK else FILTER_MODE_WHITE
+                mode = next
+                lastMode = next
+                MasterPrefs.setInt(context, MasterPrefs.KEY_ISLAND_LYRIC_APP_FILTER_MODE, next)
+                MasterPrefs.setInt(context, MasterPrefs.KEY_ISLAND_LYRIC_APP_FILTER_LAST_MODE, next)
+            }
+        )
+    }
 
     if (mode != FILTER_MODE_OFF) {
         PrefSwitch(

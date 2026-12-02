@@ -156,6 +156,32 @@ private data class ContentCategory(val title: String, val items: List<Pair<Strin
 fun BasicSettingsSection(context: Context, reorder: SectionReorder? = null) {
     SectionTitle("基础设置", canReorder = reorder?.canReorder == true, onMoveUp = reorder?.onMoveUp, onMoveDown = reorder?.onMoveDown, onMoveTop = reorder?.onMoveTop, onMoveBottom = reorder?.onMoveBottom)
     SectionCard {
+        // 息屏歌词（AOD）：词岛自己的歌词层画在 com.miui.aod 的自定义 AOD 面板上，默认关，用户自己开
+        var aodLyricEnabled by remember {
+            mutableStateOf(MasterPrefs.getBoolean(context, "key_hook_enable_aod_lyric", false))
+        }
+        if (CouiUiState.enabled.value) {
+            CouiSwitchRow(
+                title = "息屏歌词",
+                summary = "熄屏显示时在 AOD 面板上显示当前歌词（首次需在 LSPosed 里勾选 com.miui.aod）",
+                checked = aodLyricEnabled,
+                onCheckedChange = { v ->
+                    aodLyricEnabled = v
+                    MasterPrefs.setBoolean(context, "key_hook_enable_aod_lyric", v)
+                },
+            )
+        } else {
+            SettingSwitchRow(
+                checked = aodLyricEnabled,
+                onCheckedChange = { v ->
+                    aodLyricEnabled = v
+                    MasterPrefs.setBoolean(context, "key_hook_enable_aod_lyric", v)
+                },
+                title = "息屏歌词",
+                summary = "熄屏显示时在 AOD 面板上显示当前歌词（首次需在 LSPosed 里勾选 com.miui.aod）"
+            )
+        }
+
         // 3.0.773：删除"灵动岛"开关（xposed 端未读取该键，纯摆设，用户确认无用）
 
         // 暂停后行为：两边选择（与「进度条颜色」同一个控件），只保留两个行为。
@@ -762,21 +788,65 @@ fun DisplaySection(context: Context, reorder: SectionReorder? = null) {
 fun SpecialEffectsSection(context: Context, reorder: SectionReorder? = null) {
     SectionTitle("超级岛特效", canReorder = reorder?.canReorder == true, onMoveUp = reorder?.onMoveUp, onMoveDown = reorder?.onMoveDown, onMoveTop = reorder?.onMoveTop, onMoveBottom = reorder?.onMoveBottom)
     SectionCard {
-        // 超级岛进度条（映射进度光效）
-        PrefSwitch(
-            context = context,
-            key = MasterPrefs.KEY_ISLAND_PROGRESS_BAR_ENABLED,
-            default = false,
-            title = "超级岛进度条",
-            summary = "在超级岛四周显示歌曲播放进度条",
-            extraWrite = { value ->
-                MasterPrefs.setBoolean(context, MasterPrefs.KEY_ISLAND_PROGRESS_GLOW, value)
-                // 仅首次启用时初始化起点（0=起点·上），之后保留用户设置的位置
-                if (value && !MasterPrefs.contains(context, MasterPrefs.KEY_ISLAND_PROGRESS_STYLE)) {
-                    MasterPrefs.setInt(context, MasterPrefs.KEY_ISLAND_PROGRESS_STYLE, 0)
+        // 进度条三件套用边框框成一组：开关关掉时颜色/起点一起隐藏，一眼看出它们同属一套
+        var barOn by remember {
+            mutableStateOf(MasterPrefs.getBoolean(context, MasterPrefs.KEY_ISLAND_PROGRESS_BAR_ENABLED, false))
+        }
+        var colorMode by remember {
+            mutableStateOf(MasterPrefs.getInt(context, MasterPrefs.KEY_ISLAND_PROGRESS_BAR_COLOR_MODE, 0))
+        }
+        SubGroupFrame {
+            // 超级岛进度条（映射进度光效）
+            PrefSwitch(
+                context = context,
+                key = MasterPrefs.KEY_ISLAND_PROGRESS_BAR_ENABLED,
+                default = false,
+                title = "超级岛进度条",
+                summary = "在超级岛四周显示歌曲播放进度条",
+                extraWrite = { value ->
+                    barOn = value
+                    MasterPrefs.setBoolean(context, MasterPrefs.KEY_ISLAND_PROGRESS_GLOW, value)
+                    // 仅首次启用时初始化起点（0=起点·上），之后保留用户设置的位置
+                    if (value && !MasterPrefs.contains(context, MasterPrefs.KEY_ISLAND_PROGRESS_STYLE)) {
+                        MasterPrefs.setInt(context, MasterPrefs.KEY_ISLAND_PROGRESS_STYLE, 0)
+                    }
                 }
+            )
+
+            // 关掉进度条时这两个子项不显示（没有进度条，颜色和起点都没意义）
+            if (barOn) {
+                // 颜色模式：彩虹渐变 / 跟随封面（二选一，选中那颗高亮，两态必然联动）
+                PrefChoiceRow(
+                    title = "进度条颜色",
+                    summary = "彩虹色 / 封面主色",
+                    options = listOf("彩虹渐变", "跟随封面"),
+                    selectedIndex = colorMode,
+                    onSelectedIndexChange = { i ->
+                        colorMode = i
+                        MasterPrefs.setInt(context, MasterPrefs.KEY_ISLAND_PROGRESS_BAR_COLOR_MODE, i)
+                        MasterPrefs.setBoolean(context, MasterPrefs.KEY_ISLAND_PROGRESS_GRADIENT, i == 0)
+                    }
+                )
+
+                // 进度条起点
+                PrefSpinner(
+                    context = context,
+                    key = MasterPrefs.KEY_ISLAND_PROGRESS_BAR_STYLE,
+                    default = 0,
+                    options = listOf(
+                        ("起点·上" to "上侧起点顺时针"),
+                        ("起点·右" to "右侧起点顺时针"),
+                        ("起点·下" to "下侧起点顺时针"),
+                        ("起点·左" to "左侧起点顺时针")
+                    ),
+                    title = "进度条起点",
+                    summary = "选择进度条环绕的起始位置",
+                    extraWrite = { value ->
+                        MasterPrefs.setInt(context, MasterPrefs.KEY_ISLAND_PROGRESS_STYLE, value)
+                    }
+                )
             }
-        )
+        }
 
         // 底圈：环绕岛的完整轨道（独立开关，与进度弧分开控制）
         PrefSwitch(
@@ -790,19 +860,26 @@ fun SpecialEffectsSection(context: Context, reorder: SectionReorder? = null) {
             }
         )
 
-        // 环绕光圈：只把岛这一圈描亮，随音量呼吸、鼓点闪一下（不喷粒子）
+        // ↓↓ 环绕光环整组：开关 + 颜色（含预设/自定义入口与弹窗），关掉光环时颜色项一起隐藏
+        var ringOn by remember {
+            mutableStateOf(MasterPrefs.getBoolean(context, MasterPrefs.KEY_ISLAND_RING_GLOW_ENABLED, false))
+        }
+        SubGroupFrame {
+        // 环绕光环：只把岛这一圈描亮，随音量呼吸、鼓点闪一下（不喷粒子）
         PrefSwitch(
             context = context,
             key = MasterPrefs.KEY_ISLAND_RING_GLOW_ENABLED,
             default = false,
-            title = "环绕光圈",
+            title = "环绕光环",
             summary = "随音量呼吸，鼓点闪一下",
             extraWrite = { value ->
+                ringOn = value
                 MasterPrefs.setBoolean(context, MasterPrefs.KEY_HOOK_ISLAND_RING_GLOW, value)
             }
         )
+        if (ringOn) {
 
-        // 环绕光圈颜色：跟随封面 / 16 色预设 / 自定义 HEX
+        // 环绕光环颜色：跟随封面 / 16 色预设 / 自定义 HEX
         var ringColorMode by remember {
             mutableStateOf(MasterPrefs.getInt(context, MasterPrefs.KEY_ISLAND_RING_GLOW_MODE, 1))
         }
@@ -820,8 +897,8 @@ fun SpecialEffectsSection(context: Context, reorder: SectionReorder? = null) {
                 ("自定义色" to "自填 #RRGGBB")
             ),
             values = listOf(0, 3, 1, 2), // 跟随封面 / 彩虹 / 固定色 / 自定义色
-            title = "光圈颜色",
-            summary = "环绕光圈的颜色来源",
+            title = "环绕光环颜色",
+            summary = "环绕光环的颜色来源",
             extraWrite = { value ->
                 ringColorMode = value
                 MasterPrefs.setInt(context, MasterPrefs.KEY_HOOK_ISLAND_RING_GLOW_MODE, value)
@@ -832,42 +909,9 @@ fun SpecialEffectsSection(context: Context, reorder: SectionReorder? = null) {
                 }
             }
         )
-        // 16 色入口常显：不管当前是哪档，点这一行就弹色板（并顺手把来源切成固定色）
-        run {
-            val presetList = listOf(
-                0xFFFFFFFF.toInt() to "纯白",
-                0xFFFFEB3B.toInt() to "明黄",
-                0xFFFF9800.toInt() to "橙色",
-                0xFF4CAF50.toInt() to "绿色",
-                0xFF2196F3.toInt() to "蓝色",
-                0xFFE91E63.toInt() to "粉色",
-                0xFF9C27B0.toInt() to "紫色",
-                0xFF000000.toInt() to "黑色",
-                0xFF00BCD4.toInt() to "青色",
-                0xFF3F51B5.toInt() to "深蓝",
-                0xFF8BC34A.toInt() to "浅绿",
-                0xFFFFC107.toInt() to "金色",
-                0xFFFF5252.toInt() to "红色",
-                0xFF7C4DFF.toInt() to "靛紫",
-                0xFF9E9E9E.toInt() to "灰色",
-                0xFF8CCDFF.toInt() to "冷蓝"
-            )
-            val curColor = MasterPrefs.getInt(context, MasterPrefs.KEY_ISLAND_RING_GLOW_COLOR, 0xFF8CCDFF.toInt())
-            val curName = presetList.firstOrNull { it.first == curColor }?.second ?: "#%06X".format(curColor and 0xFFFFFF)
-            ArrowPreference(
-                title = "预设颜色",
-                summary = "16 色任选（当前 $curName）",
-                onClick = { ringColorDialog = 1 }
-            )
-            ArrowPreference(
-                title = "自定义颜色",
-                summary = "自己填 HEX，例如 #9FD0FF",
-                onClick = { ringColorDialog = 2 }
-            )
-        }
         if (ringColorDialog == 1) {
             MiuixColorDialog(
-                title = "光圈颜色",
+                title = "环绕光环颜色",
                 presetColors = remember {
                     // 与「歌词颜色样式 → 自定义颜色」同一套色卡，16 色 4×4
                     listOf(
@@ -905,7 +949,7 @@ fun SpecialEffectsSection(context: Context, reorder: SectionReorder? = null) {
                 mutableStateOf(MasterPrefs.getInt(context, MasterPrefs.KEY_ISLAND_RING_GLOW_CUSTOM_COLOR, 0xFF8CCDFF.toInt()))
             }
             MiuixColorDialog(
-                title = "光圈自定义色",
+                title = "环绕光环自定义色",
                 presetColors = emptyList(),
                 allowCustomHex = true,
                 initialHexColor = customHex,
@@ -921,6 +965,8 @@ fun SpecialEffectsSection(context: Context, reorder: SectionReorder? = null) {
                 onDismiss = { ringColorDialog = 0 }
             )
         }
+        } // if (ringOn)
+        } // ↑↑ 环绕光环整组结束
 
         // 环绕粒子律动：同一圈上向外喷淡光粒子（默认关闭）
         PrefSwitch(
@@ -934,42 +980,11 @@ fun SpecialEffectsSection(context: Context, reorder: SectionReorder? = null) {
             }
         )
 
-        // 颜色模式：彩虹渐变 / 跟随封面（二选一，选中那颗高亮，两态必然联动）
-        var colorMode by remember {
-            mutableStateOf(
-                MasterPrefs.getInt(context, MasterPrefs.KEY_ISLAND_PROGRESS_BAR_COLOR_MODE, 0)
-            )
+        // ↓↓ 超级光效整组：开关 + 颜色模式 + 固定色弹窗，关掉光效时颜色项一起隐藏
+        var glowOn by remember {
+            mutableStateOf(MasterPrefs.getBoolean(context, MasterPrefs.KEY_ISLAND_OUTER_GLOW_ENABLED, false))
         }
-        PrefChoiceRow(
-            title = "进度条颜色",
-            summary = "彩虹色 / 封面主色",
-            options = listOf("彩虹渐变", "跟随封面"),
-            selectedIndex = colorMode,
-            onSelectedIndexChange = { i ->
-                colorMode = i
-                MasterPrefs.setInt(context, MasterPrefs.KEY_ISLAND_PROGRESS_BAR_COLOR_MODE, i)
-                MasterPrefs.setBoolean(context, MasterPrefs.KEY_ISLAND_PROGRESS_GRADIENT, i == 0)
-            }
-        )
-
-        // 进度条起点
-        PrefSpinner(
-            context = context,
-            key = MasterPrefs.KEY_ISLAND_PROGRESS_BAR_STYLE,
-            default = 0,
-            options = listOf(
-                ("起点·上" to "上侧起点顺时针"),
-                ("起点·右" to "右侧起点顺时针"),
-                ("起点·下" to "下侧起点顺时针"),
-                ("起点·左" to "左侧起点顺时针")
-            ),
-            title = "进度条起点",
-            summary = "选择进度条环绕的起始位置",
-            extraWrite = { value ->
-                MasterPrefs.setInt(context, MasterPrefs.KEY_ISLAND_PROGRESS_STYLE, value)
-            }
-        )
-
+        SubGroupFrame {
         // ===== 超级光效（超级岛外发光，老词幕 IslandOuterGlowHooker 移植） =====
         PrefSwitch(
             context = context,
@@ -978,9 +993,11 @@ fun SpecialEffectsSection(context: Context, reorder: SectionReorder? = null) {
             title = "超级光效",
             summary = "光晕颜色跟封面或固定色",
             extraWrite = { value ->
+                glowOn = value
                 MasterPrefs.setBoolean(context, MasterPrefs.KEY_HOOK_ISLAND_OUTER_GLOW_ENABLED, value)
             }
         )
+        if (glowOn) {
 
         // 光效颜色模式（0=跟随封面 1=固定色），选中"固定色"自动弹颜色选择框
         var currentGlowColorMode by remember {
@@ -1034,6 +1051,8 @@ fun SpecialEffectsSection(context: Context, reorder: SectionReorder? = null) {
                 onDismiss = { showGlowColorDialog = false }
             )
         }
+        } // if (glowOn)
+        } // ↑↑ 超级光效整组结束
 
     }
 }
@@ -1087,10 +1106,11 @@ private fun notifyIslandRestartNeeded(context: Context, enabled: Boolean) {
 
 @Composable
 fun IslandBackgroundSection(context: Context, reorder: SectionReorder? = null) {
-    // 试验性分组默认收起，点分组标题才展开（避免误触开关）
-    var expanded by remember { mutableStateOf(false) }
-    SectionTitle("岛背景（试验性功能）", subtitle = "此功能开启后需重启状态栏才生效，点标题展开", canReorder = reorder?.canReorder == true, onMoveUp = reorder?.onMoveUp, onMoveDown = reorder?.onMoveDown, onMoveTop = reorder?.onMoveTop, onMoveBottom = reorder?.onMoveBottom, collapsible = true, expanded = expanded, onToggleExpanded = { expanded = !expanded })
-    if (expanded) {
+    // 标题常显、不可折叠；「毛玻璃」是本组总开关：关只留它一行，开才显示下面的设置项
+    var materialOn by remember {
+        mutableStateOf(MasterPrefs.getBoolean(context, MasterPrefs.KEY_ISLAND_MATERIAL_ENABLED, false))
+    }
+    SectionTitle("岛背景（试验性功能）", subtitle = "此功能开启后需重启状态栏才生效", canReorder = reorder?.canReorder == true, onMoveUp = reorder?.onMoveUp, onMoveDown = reorder?.onMoveDown, onMoveTop = reorder?.onMoveTop, onMoveBottom = reorder?.onMoveBottom)
     SectionCard {
         // 毛玻璃（HyperOS 系统实时模糊挂到岛背景）
         // ★ 试验性功能：默认关闭；开启前必须点"同意"（说明可能不稳定），关掉不需要确认。
@@ -1110,6 +1130,8 @@ fun IslandBackgroundSection(context: Context, reorder: SectionReorder? = null) {
                 onceKey = MasterPrefs.KEY_ISLAND_EXPERIMENT_CONSENT
             ),
             extraWrite = { value ->
+                // 总开关回传：开着就显示下面的材质/模糊/预设/透明，关掉只剩这一行
+                materialOn = value
                 // 毛玻璃开关必须同步 blur_big_enabled，否则 maybeAttach 判 isActive=false、毛玻璃永不挂载
                 // ★ 且要同步 small/expand 三档：上游拦截看 anyBlurEnabled（三档任一开就算开），
                 //   只关 big 档则关总开关后切材质仍生效（材质不受开关控制）。
@@ -1132,6 +1154,8 @@ fun IslandBackgroundSection(context: Context, reorder: SectionReorder? = null) {
                 notifyIslandRestartNeeded(context, value)
             }
         )
+
+        if (materialOn) {
 
         // 白底场景自动压暗（对齐上游 HyperIsland 3.3.0「柔光亮度自动压暗」）
         // 白底时柔光会整体发白，这里按场景临时压暗；暗背景仍走材质原值。默认关闭，行为与旧版一致。
@@ -1442,28 +1466,35 @@ fun LyricContentSection(context: Context, reorder: SectionReorder? = null) {
         // ===== 时间与时长 =====
         SubGroupBox("时间与时长") {
             // 副行显示整首剩余（副行被翻译 / 下一句占用时自动让位）
+            var remainOn by remember {
+                mutableStateOf(MasterPrefs.getBoolean(context, MasterPrefs.KEY_SHOW_REMAINING_TIME, false))
+            }
             PrefSwitch(
                 context = context,
                 key = MasterPrefs.KEY_SHOW_REMAINING_TIME,
                 default = false,
                 title = "显示剩余时间",
-                summary = "副行空白时显示 -mm:ss"
+                summary = "副行空白时显示 -mm:ss",
+                extraWrite = { remainOn = it }
             )
 
-            // 剩余时间位置：下方 / 上方 / 两侧分栏 / 歌词左右两端
-            PrefSpinner(
-                context = context,
-                key = MasterPrefs.KEY_REMAIN_POSITION,
-                default = 0,
-                options = listOf(
-                    "主行下方" to "时间显示在歌词下边",
-                    "主行上方" to "时间显示在歌词上边",
-                    "左右两边" to "左总时长·右剩余",
-                    "歌词左右两端" to "歌词两端留空，岛宽自动撑"
-                ),
-                title = "剩余时间位置",
-                summary = "整首剩余时间显示的位置"
-            )
+            // 关掉「显示剩余时间」时，位置项无意义（压根不显示剩余时间），一并收起
+            if (remainOn) {
+                // 剩余时间位置：下方 / 上方 / 两侧分栏 / 歌词左右两端
+                PrefSpinner(
+                    context = context,
+                    key = MasterPrefs.KEY_REMAIN_POSITION,
+                    default = 0,
+                    options = listOf(
+                        "主行下方" to "时间显示在歌词下边",
+                        "主行上方" to "时间显示在歌词上边",
+                        "左右两边" to "左总时长·右剩余",
+                        "歌词左右两端" to "歌词两端留空，岛宽自动撑"
+                    ),
+                    title = "剩余时间位置",
+                    summary = "整首剩余时间显示的位置"
+                )
+            }
 
             // 歌词时间偏移：±3 秒、0.1 秒步进（治蓝牙耳机歌词慢半拍）
             TimeOffsetPreference(
@@ -1478,14 +1509,20 @@ fun LyricContentSection(context: Context, reorder: SectionReorder? = null) {
         // ===== 翻译（双行/副行翻译相关全部归组）=====
         SubGroupBox("翻译") {
             // 显示翻译（V3 直写键：开=开，不再写 disable 取反）
+            var transOn by remember {
+                mutableStateOf(MasterPrefs.getBoolean(context, MasterPrefs.KEY_SHOW_TRANSLATION, true))
+            }
             PrefSwitch(
                 context = context,
                 key = MasterPrefs.KEY_SHOW_TRANSLATION,
                 default = true,
                 title = "显示翻译",
-                summary = "在主歌词下方显示翻译歌词"
+                summary = "在主歌词下方显示翻译歌词",
+                extraWrite = { transOn = it }
             )
 
+            // 关掉「显示翻译」时下面三项无意义（没翻译就没得独占/交换/自动切换）
+            if (transOn) {
             // 翻译独占
             PrefSwitch(
                 context = context,
@@ -1512,6 +1549,7 @@ fun LyricContentSection(context: Context, reorder: SectionReorder? = null) {
                 title = "自动切换翻译",
                 summary = "无翻译内容时自动切换翻译显示策略"
             )
+            } // if (transOn)
         }
 
         // ===== 下一句歌词（三件套：预览 / 动画 / 字号）归组 =====
@@ -1544,6 +1582,9 @@ fun LyricContentSection(context: Context, reorder: SectionReorder? = null) {
         // ===== 逐字与高亮 =====
         SubGroupBox("逐字与高亮") {
             // 逐字进度（映射音节相对进度）
+            var perCharOn by remember {
+                mutableStateOf(MasterPrefs.getBoolean(context, MasterPrefs.KEY_ISLAND_RELATIVE_PROGRESS, true))
+            }
             PrefSwitch(
                 context = context,
                 key = MasterPrefs.KEY_ISLAND_RELATIVE_PROGRESS,
@@ -1551,12 +1592,15 @@ fun LyricContentSection(context: Context, reorder: SectionReorder? = null) {
                 title = "逐字进度",
                 summary = "根据播放进度逐字高亮歌词",
                 extraWrite = { value ->
+                    perCharOn = value
                     MasterPrefs.setBoolean(context, MasterPrefs.KEY_SYLLABLE_RELATIVE, value)
                 }
             )
 
             // 拉长音发光、逐字行显示 已于 3.0.907 移除（只保留逐字进度：开=逐字，关=整段高亮）
 
+            // 模拟逐字只在「逐字进度」开着时才有意义（关掉就是整段高亮，不模拟）
+            if (perCharOn) {
             // 无逐字数据时：关=整句直接全亮；开=按句时长模拟逐字
             PrefSwitch(
                 context = context,
@@ -1565,6 +1609,7 @@ fun LyricContentSection(context: Context, reorder: SectionReorder? = null) {
                 title = "无逐字时模拟逐字",
                 summary = "无逐字数据时按时长模拟"
             )
+            } // if (perCharOn)
         }
     }
 }

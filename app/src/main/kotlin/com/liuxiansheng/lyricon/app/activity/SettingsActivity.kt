@@ -146,7 +146,6 @@ import androidx.compose.material.icons.filled.Refresh
 import com.liuxiansheng.lyricon.app.coui.CouiPageBackdrop
 import com.liuxiansheng.lyricon.app.coui.CouiChoiceRow
 import com.liuxiansheng.lyricon.app.coui.CouiStepperRow
-import com.liuxiansheng.lyricon.app.coui.CouiSubGroupTitle
 import com.liuxiansheng.lyricon.app.coui.CouiConfirmDialog
 import com.liuxiansheng.lyricon.app.coui.CouiInputDialog
 import com.liuxiansheng.lyricon.app.coui.CouiOptionDialog
@@ -574,35 +573,20 @@ fun SectionCard(content: @Composable () -> Unit) {
     }
 }
 
-/** 内嵌分组：给一组相关设置项加组标题+内容左缩进，视觉上归成一个选项组
- * （如"下一句歌词"三件套：预显示下一句 / 下一句动画 / 文字大小比例）。
- * 3.0.638：去掉边框（用户反馈加框不好看），改用标题分隔+缩进。 */
+/** 内嵌分组：早期版本给一组设置项加组标题+左缩进，后按用户要求取消小标题与隔断线，
+ *  现在只做平铺承载，分组关系靠设置项自身的开关与顺序表达。 */
 @Composable
 fun SubGroupBox(title: String, content: @Composable () -> Unit) {
-    // 凝光皮肤：小标题换成 COUI 的组内说明样式
-    if (CouiUiState.enabled.value) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            CouiSubGroupTitle(title)
-            Column(modifier = Modifier.padding(horizontal = 8.dp)) {
-                content()
-            }
-        }
-        return
+    Column(modifier = Modifier.fillMaxWidth()) {
+        content()
     }
-    Column(
-        modifier = Modifier
-            .padding(horizontal = Dim.padPageH, vertical = Dim.s0)
-            .fillMaxWidth()
-    ) {
-        Text(
-            text = title,
-            fontSize = Font.label,
-            color = MiuixTheme.colorScheme.outline,
-            modifier = Modifier.padding(start = Dim.s4, top = Dim.s3, bottom = Dim.s0)
-        )
-        Column(modifier = Modifier.padding(start = Dim.s1, end = Dim.s1)) {
-            content()
-        }
+}
+
+/** 组尾隔断：（已取消）用户要求去掉分组之间的细线，保留空实现以兼容调用点。 */
+@Composable
+fun SubGroupFrame(content: @Composable () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        content()
     }
 }
 
@@ -621,6 +605,8 @@ fun NumberInputPreference(
 ) {
     var value by remember { mutableStateOf(bridge.getInt(context, key, default)) }
     var showDialog by remember { mutableStateOf(false) }
+    // 范围含负数（如状态栏歌词左右边距 -32~32）时才放开负号输入
+    val allowNegative = range.first < 0
 
     // 凝光皮肤下不走行内输入（自绘输入框与 COUI 外观不统一），改用 COUI 箭头行 + COUI 输入弹窗
     if (inline && !CouiUiState.enabled.value) {
@@ -642,7 +628,7 @@ fun NumberInputPreference(
             BasicTextField(
                 value = text,
                 onValueChange = { input ->
-                    val cleaned = input.filter { it.isDigit() }.take(3)
+                    val cleaned = sanitizeNumeric(input, allowNegative, maxLength = 4)
                     text = cleaned
                     val parsed = cleaned.toIntOrNull()
                     if (parsed != null) {
@@ -656,7 +642,9 @@ fun NumberInputPreference(
                     // 删空时 parsed == null：保留空显示，不写 prefs（避免 0 被 clamp 成 1）
                 },
                 textStyle = TextStyle(fontSize = 15.sp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (allowNegative) KeyboardType.Text else KeyboardType.Number
+                ),
                 modifier = Modifier
                     .width(76.dp)
                     .background(Color(0xFFF2F3F5), RoundedCornerShape(8.dp))
@@ -677,6 +665,7 @@ fun NumberInputPreference(
             title = title,
             initial = value.toString(),
             rangeLabel = "输入数值（${range.first}-${range.last}$unit）",
+            allowNegative = allowNegative,
             onConfirm = { input ->
                 val parsed = input.trim().toIntOrNull()
                 if (parsed != null) {
@@ -1224,12 +1213,34 @@ fun MiuixOptionDialog(
     }
 }
 
+/** 数字输入清洗：允许负数时保留开头一个 '-'，其余只留数字（小数点在整数项上不支持） */
+internal fun sanitizeNumeric(raw: String, allowNegative: Boolean, maxLength: Int = 6): String {
+    val builder = StringBuilder()
+    var hasDigit = false
+    var hasMinus = false
+    raw.forEach { ch ->
+        when {
+            ch.isDigit() -> {
+                builder.append(ch)
+                hasDigit = true
+            }
+
+            allowNegative && ch == '-' && !hasDigit && !hasMinus -> {
+                builder.append(ch)
+                hasMinus = true
+            }
+        }
+    }
+    return builder.toString().take(maxLength)
+}
+
 /**
  * 数值/文本输入弹窗（替代 Miuix WindowDialog）。
  *
  * @param numericOnly 数字键盘 + 只留数字/负号/小数点。默认 true 保持原有数值项行为；
  *                    文本类（如屏蔽词正则）必须传 false，否则中文、括号、反斜杠会被过滤掉，
  *                    表现就是「只能输入数字」。
+ * @param allowNegative 范围含负数时放开负号输入（数字键盘没有负号键，会切成文本键盘）。
  */
 @Composable
 fun MiuixInputDialog(
@@ -1238,7 +1249,8 @@ fun MiuixInputDialog(
     rangeLabel: String,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
-    numericOnly: Boolean = true
+    numericOnly: Boolean = true,
+    allowNegative: Boolean = false
 ) {
     // 凝光皮肤：换成 COUI 输入弹窗
     if (CouiUiState.enabled.value) {
@@ -1247,6 +1259,7 @@ fun MiuixInputDialog(
             initial = initial,
             hint = rangeLabel,
             numericOnly = numericOnly,
+            allowNegative = allowNegative,
             onConfirm = onConfirm,
             onDismiss = onDismiss
         )
@@ -1270,14 +1283,15 @@ fun MiuixInputDialog(
                 value = text,
                 onValueChange = { new ->
                     text = if (numericOnly) {
-                        new.filter { it.isDigit() || it == '-' || it == '.' }
+                        sanitizeNumeric(new, allowNegative, maxLength = 6)
                     } else {
                         new
                     }
                 },
                 label = rangeLabel,
                 keyboardOptions = KeyboardOptions(
-                    keyboardType = if (numericOnly) KeyboardType.Number else KeyboardType.Text,
+                    // 允许负数时不能用纯数字键盘：多数输入法数字键盘没有负号键，改成文本键盘并自行过滤
+                    keyboardType = if (numericOnly && !allowNegative) KeyboardType.Number else KeyboardType.Text,
                     autoCorrectEnabled = false
                 ),
                 modifier = Modifier.fillMaxWidth()
@@ -1529,8 +1543,7 @@ internal fun AboutScreen(onBack: () -> Unit, onOpenSponsors: () -> Unit = {}) {
                             AboutItem("功能", "超级岛歌词 · 卡拉OK逐字 · 歌词源管理")
                         }
 
-                        Spacer(Modifier.height(6.dp))
-                        AboutUpdateSection(context = context, localVersionName = versionName)
+                        // 检查更新已挪到「更多设置」页（2.5.9），关于页只留版本信息
                         Spacer(Modifier.height(6.dp))
 
                         Spacer(Modifier.height(12.dp))
@@ -1875,13 +1888,14 @@ private fun AboutUpdateSection(context: Context, localVersionName: String) {
     val state = com.liuxiansheng.lyricon.app.util.UpdateChecker.result
     var checking by remember { mutableStateOf(false) }
     var checkedOnce by remember { mutableStateOf(false) }
+    var notesOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val accent = LocalHomeSkin.current?.accent ?: Color(0xFF4F7CFF)
     val update = state.value
     val lastCheck = com.liuxiansheng.lyricon.app.util.UpdateChecker.lastCheckTime(context)
 
     val subtitle = when {
-        checking -> "正在查询模块仓库…"
+        checking -> "正在检查更新…"
         update != null -> "有新版本 ${update.versionName}（当前 $localVersionName）"
         checkedOnce || lastCheck > 0L -> "已是最新版本（$localVersionName）"
         else -> "每天自动查一次，也可以现在手动查"
@@ -1903,6 +1917,16 @@ private fun AboutUpdateSection(context: Context, localVersionName: String) {
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 )
+                if (lastCheck > 0L) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "上次查询 " + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+                            .format(java.util.Date(lastCheck)),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                    )
+                }
             }
             Spacer(Modifier.width(12.dp))
             SponsorButton(
@@ -1937,9 +1961,18 @@ private fun AboutUpdateSection(context: Context, localVersionName: String) {
                     current.notes,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
+                    lineHeight = 18.sp,
                     color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                    maxLines = 4,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "查看全部",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accent,
+                    modifier = Modifier.clickable { notesOpen = true },
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -1956,6 +1989,45 @@ private fun AboutUpdateSection(context: Context, localVersionName: String) {
                 SponsorButton("打开仓库页", MiuixTheme.colorScheme.onSurface.copy(alpha = 0.75f)) {
                     val opened = openFirstAvailableUrl(context, current.pageUrl, current.originalUrl)
                     if (!opened) Toast.makeText(context, "没找到能打开链接的应用", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        if (notesOpen && current != null) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { notesOpen = false }) {
+                androidx.compose.material.Surface(
+                    modifier = Modifier.fillMaxWidth(0.86f).heightIn(max = 520.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                    color = MiuixTheme.colorScheme.surface,
+                    elevation = 12.dp,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(20.dp)
+                    ) {
+                        Text(
+                            "${current.versionName} 更新日志",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            current.notes,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            "关闭",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent,
+                            modifier = Modifier.clickable { notesOpen = false },
+                        )
+                    }
                 }
             }
         }
@@ -2557,6 +2629,18 @@ internal fun AdvancedSettingsScreen(onBack: () -> Unit, onOpenAbout: () -> Unit 
                         }
                         if (perfSnapshotOpen) {
                             PerfSnapshotDialog(onDismiss = { perfSnapshotOpen = false })
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        // 检查更新（2.5.9 从「关于」搬到这里，少进一层）
+                        SectionTitle("更新")
+                        SectionCard {
+                            AboutUpdateSection(
+                                context = context,
+                                localVersionName = com.liuxiansheng.lyricon.app.util.UpdateChecker
+                                    .localVersionName(context),
+                            )
                         }
 
                         Spacer(Modifier.height(12.dp))

@@ -206,6 +206,27 @@ fun CouiConfirmDialog(
     }
 }
 
+/** 凝光输入框的数字滤波：只留数字，允许负数时保留开头一个 '-' */
+private fun sanitizeForInput(raw: String, allowNegative: Boolean): String {
+    val builder = StringBuilder()
+    var hasDigit = false
+    var hasMinus = false
+    raw.forEach { ch ->
+        when {
+            ch.isDigit() -> {
+                builder.append(ch)
+                hasDigit = true
+            }
+
+            allowNegative && ch == '-' && !hasDigit && !hasMinus -> {
+                builder.append(ch)
+                hasMinus = true
+            }
+        }
+    }
+    return builder.toString().take(12)
+}
+
 /** 凝光版输入弹窗：自绘输入行（上游 InputDialog 没有内容槽，挂不上系统模糊），保留自动聚焦、清除与底部焦点线 */
 @Composable
 fun CouiInputDialog(
@@ -213,6 +234,7 @@ fun CouiInputDialog(
     initial: String,
     hint: String = "输入内容",
     numericOnly: Boolean = false,
+    allowNegative: Boolean = false,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -253,7 +275,8 @@ fun CouiInputDialog(
                         value = value,
                         onValueChange = { newValue ->
                             val text = if (numericOnly) {
-                                newValue.text.filter { it.isDigit() }.take(12)
+                                // 允许负数的项保留开头一个 '-'，否则原样只留数字
+                                sanitizeForInput(newValue.text, allowNegative)
                             } else {
                                 newValue.text.take(200)
                             }
@@ -263,7 +286,8 @@ fun CouiInputDialog(
                         textStyle = TextStyle(fontSize = 17.sp, color = onSurface),
                         cursorBrush = SolidColor(accent),
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = if (numericOnly) KeyboardType.Number else KeyboardType.Text
+                            // 纯数字键盘没有负号键，允许负数时改文本键盘
+                            keyboardType = if (numericOnly && !allowNegative) KeyboardType.Number else KeyboardType.Text
                         ),
                         modifier = Modifier
                             .weight(1f)

@@ -206,6 +206,7 @@ internal fun ThemedHome(
 ) {
     val context = LocalContext.current
     val live = rememberHomeLive()
+    Box(modifier = Modifier.fillMaxSize()) {
     when (skin.layout) {
         HomeSkins.LAYOUT_DECK -> DeckHome(skin, skinId, live, moduleActive, context, onOpenAxis, onOpenSuperIsland, onOpenStatusBarLyric, onOpenLyricSource, onOpenStore, onOpenAdvanced, onOpenRecords)
         HomeSkins.LAYOUT_MIST -> MistHome(skin, skinId, live, moduleActive, context, onOpenAxis, onOpenSuperIsland, onOpenStatusBarLyric, onOpenLyricSource, onOpenStore, onOpenAdvanced, onOpenRecords)
@@ -217,6 +218,7 @@ internal fun ThemedHome(
         }
         HomeSkins.LAYOUT_ART -> ArtHome(skin, skinId, live, moduleActive, context, onOpenAxis, onOpenSuperIsland, onOpenStatusBarLyric, onOpenLyricSource, onOpenStore, onOpenAdvanced, onOpenRecords, onOpenAbout)
         else -> LyricHome(skin, skinId, live, moduleActive, context, onOpenAxis, onOpenSuperIsland, onOpenStatusBarLyric, onOpenLyricSource, onOpenStore, onOpenAdvanced, onOpenRecords)
+    }
     }
 }
 
@@ -577,6 +579,12 @@ private fun DeckHome(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
     ) {
+        // 更新提示放顶部，底部那行容易被滚开后看不见
+        HomeUpdateLines(
+            onOpenAdvanced = onOpenAdvanced,
+            onOpenLyricSource = onOpenLyricSource,
+            modifier = Modifier.padding(top = 10.dp),
+        )
         // 头部
         Row(
             modifier = Modifier
@@ -818,6 +826,11 @@ private fun MistHome(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp)
     ) {
+        HomeUpdateLines(
+            onOpenAdvanced = onOpenAdvanced,
+            onOpenLyricSource = onOpenLyricSource,
+            modifier = Modifier.padding(top = 10.dp),
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1011,6 +1024,11 @@ private fun DashHome(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
     ) {
+        HomeUpdateLines(
+            onOpenAdvanced = onOpenAdvanced,
+            onOpenLyricSource = onOpenLyricSource,
+            modifier = Modifier.padding(top = 10.dp),
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1273,6 +1291,11 @@ private fun LyricHome(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
     ) {
+        HomeUpdateLines(
+            onOpenAdvanced = onOpenAdvanced,
+            onOpenLyricSource = onOpenLyricSource,
+            modifier = Modifier.padding(top = 10.dp),
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1597,13 +1620,15 @@ private fun BoardHome(
     // 商店里可更新的源数量，挂在「歌词源商店」那个方块右上角
     var storeUpdates by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
-        storeUpdates = withContext(Dispatchers.IO) {
+        val n = withContext(Dispatchers.IO) {
             // 顺手刷一次目录，不然刚发的更新要等进了商店才认得到
             runCatching { com.liuxiansheng.lyricon.app.store.StoreRepository.refresh(context) }
             runCatching {
                 com.liuxiansheng.lyricon.app.store.StoreRepository.updateCount(context)
             }.getOrDefault(0)
         }
+        storeUpdates = n
+        com.liuxiansheng.lyricon.app.store.StoreBadge.updates.value = n
         if (com.liuxiansheng.lyricon.app.BuildConfig.DEBUG) {
             android.util.Log.i("StoreBadge", "首页商店角标 updates=$storeUpdates")
         }
@@ -1792,6 +1817,11 @@ private fun BoardHome(
                             },
                     )
                 }
+                // 有新版本 / 歌词源可更新时，在「需重启」那行下面补提示
+                HomeUpdateLines(
+                    onOpenAdvanced = onOpenAdvanced,
+                    onOpenLyricSource = onOpenLyricSource,
+                )
                 Spacer(Modifier.height(7.dp))
                 BoardDotWave(skin)
             }
@@ -2189,13 +2219,15 @@ private fun BoardCouiHome(
     // 商店里可更新的源数量，挂在「歌词源商店」那个方块右上角
     var storeUpdates by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
-        storeUpdates = withContext(Dispatchers.IO) {
+        val n = withContext(Dispatchers.IO) {
             // 顺手刷一次目录，不然刚发的更新要等进了商店才认得到
             runCatching { com.liuxiansheng.lyricon.app.store.StoreRepository.refresh(context) }
             runCatching {
                 com.liuxiansheng.lyricon.app.store.StoreRepository.updateCount(context)
             }.getOrDefault(0)
         }
+        storeUpdates = n
+        com.liuxiansheng.lyricon.app.store.StoreBadge.updates.value = n
         if (com.liuxiansheng.lyricon.app.BuildConfig.DEBUG) {
             android.util.Log.i("StoreBadge", "凝光首页商店角标 updates=$storeUpdates")
         }
@@ -2363,6 +2395,11 @@ private fun BoardCouiHome(
                                 },
                         )
                     }
+                    // 有新版本 / 歌词源可更新时，在「需重启」那行下面补提示
+                    HomeUpdateLines(
+                        onOpenAdvanced = onOpenAdvanced,
+                        onOpenLyricSource = onOpenLyricSource,
+                    )
                     Spacer(Modifier.height(7.dp))
                     BoardDotWave(cs)
                 }

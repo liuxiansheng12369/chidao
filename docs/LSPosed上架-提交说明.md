@@ -73,3 +73,12 @@
 - [ ] Release 标题 `词岛 x.x.x`，正文按「增加/修改/修复」写，附 APK
 - [ ] `README.md` 的版本相关描述无过时内容
 - [ ] 提交模块仓库后 24 小时内看页面是否已抓取到新版本
+
+## 发版去向约定（2026-11-28 起）
+
+- **只发模块仓库**（`Xposed-Modules-Repo/io.github.liuxiansheng12369.chidao`），主仓库 `liuxiansheng12369/chidao` 不再每次跟发 Release，只留源码与 Issues，账号与仓库都保留
+- tag 固定 `<versionCode>-<versionName>`，例 `2907-2.6.0`；附件固定 `Chidao-<tag>.apk`
+- 理由：两个仓库都在 github.com 上，网络不通时两处一起不通，冗余不成立；真正稳的抓取源是 `modules.lsposed.org` 的站点 JSON
+- App 侧检查更新两路保留：站点 JSON（主）+ 模块仓库 Release（辅，国内需代理）；主仓库那一路代码保留但不作为发版义务
+- 站点收录有延迟（本次 2907-2.6.0 约 45 分钟到 1 小时），刚发完那段时间 App 只能报“已是最新”，属正常
+

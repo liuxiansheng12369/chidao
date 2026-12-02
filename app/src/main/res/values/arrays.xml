@@ -3,5 +3,6 @@
     <string-array name="module_scope">
         <item>com.android.systemui</item>
         <item>miui.systemui.plugin</item>
+        <item>com.miui.aod</item>
     </string-array>
 </resources>

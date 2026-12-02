@@ -38,6 +38,7 @@ import com.liuxiansheng.lyricon.hyper.root.island.renderer.IslandSettingsRefresh
 import com.liuxiansheng.lyricon.hyper.root.island.renderer.IslandContentUpdateCoordinator
 import com.liuxiansheng.lyricon.hyper.root.island.sizing.IslandCompactModeController
 import com.liuxiansheng.lyricon.hyper.root.statusbar.StatusBarLyricHooker
+import com.liuxiansheng.lyricon.hyper.root.mediacard.aod.AodMediaLyricHooker
 import com.liuxiansheng.lyricon.hyper.root.plugin.PluginRuntime
 import com.liuxiansheng.lyricon.hyper.root.source.LyriconSource
 import com.liuxiansheng.lyricon.hyper.root.source.RootLyricSink
@@ -588,6 +589,11 @@ open class HookEntry : XposedModule() {
                 runCatching { StatusBarLyricHooker.setMasterPrefs(prefs) }
                 runCatching { StatusBarLyricHooker.hook(this, cl, app) }
                     .onFailure { e -> HookLogger.e(TAG, "状态栏歌词 hook 注册失败", e) }
+                // 息屏歌词：挂 SystemUI 的息屏根容器 AodView，并捕获 DozeServiceHost 请求 AOD 帧刷新
+                runCatching { AodMediaLyricHooker.hook(this, cl, app, prefs) }
+                    .onFailure { e -> HookLogger.e(TAG, "息屏歌词 hook 注册失败", e) }
+                runCatching { AodMediaLyricHooker.hookDozeHost(this, cl) }
+                    .onFailure { e -> HookLogger.e(TAG, "DozeServiceHost hook 注册失败", e) }
             }
 
             lyriconSource.initialize(app, prefs)

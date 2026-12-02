@@ -146,8 +146,12 @@ class AxisState(
     var artist by mutableStateOf(initialArtist)
     var keyword by mutableStateOf(initialTitle)
     var durationMs by mutableStateOf(initialDurationMs)
-    /** 打点时不再统一扣提前量（0）；整体误差交给「调值」处理。 */
-    var leadMs by mutableStateOf(0)
+    /**
+     * 句首回推：每句第一个字按下去时往前扣掉的毫秒数。
+     * 人是等听到首字出口才按，天然晚几十毫秒；只回推行首，行内字按哪算哪。
+     * 0 = 不回推，整体误差交给「调值」处理。
+     */
+    var leadMs by mutableStateOf(40)
     /** 整轴调值：只在播放时平移，记录不动。负=提前，正=延后。 */
     var offsetMs by mutableStateOf(0)
     var sourceLabel by mutableStateOf(if (initialDurationMs > 0L) "当前播放" else "还没选歌")
@@ -362,6 +366,15 @@ class AxisState(
         return clampPos(raw)
     }
 
+    /**
+     * 这一下要记的时间。句首（每行第一个字）往前回推 [leadMs]，
+     * 行内其余字按下去的那一刻就是听到的那一刻，不再动。
+     */
+    private fun tapAt(): Long {
+        val now = positionMs()
+        return if (cursorChar == 0) (now - leadMs).coerceAtLeast(0L) else now
+    }
+
     fun togglePlay() {
         following = false
         followIntent = false
@@ -404,20 +417,20 @@ class AxisState(
         if (line.isEmpty()) {
             // 空行也要把这一下明确消费掉：静默跳过会让后面的字全部错一位，
             // 慢歌字间隔大，错一位看起来就像"敲的记到了下一个字的开头"
-            begins[cursorLine] = positionMs()
+            begins[cursorLine] = tapAt()
             advanceLine()
             return
         }
         if (tapMode == TapMode.LINE) {
             // 快敲：只写行首
-            begins[cursorLine] = positionMs()
+            begins[cursorLine] = tapAt()
             line[0] = begins[cursorLine]
             advanceLine()
             return
         }
-        // 逐字敲：写当前字。按下的那一刻就是听到的那一刻，不再统一减提前量，
-        // 整体的偏早偏晚一律用「调值」统一平移，不在打点时偷偷扣掉
-        val at = positionMs()
+        // 逐字敲：写当前字。行首（每句第一个字）按「句首回推」往前挪一点，
+        // 行内其余字按哪算哪；整体偏早偏晚仍可用「调值」统一平移。
+        val at = tapAt()
         line[cursorChar] = at
         if (cursorChar == 0) begins[cursorLine] = at
         cursorChar += 1
@@ -2369,13 +2382,6 @@ private fun TapScreen(state: AxisState) {
                     GhostButton("+50", Modifier.height(28.dp)) {
                         state.offsetMs = (state.offsetMs + 50).coerceIn(-1000, 1000)
                     }
-                    Text(
-                        text = "第 ${(state.cursorLine + 1).coerceAtMost(state.draft.size)} 句 · " +
-                            "${state.wordsDone.getOrNull(state.cursorLine)?.count { it != null } ?: 0}/" +
-                            "${state.wordsDone.getOrNull(state.cursorLine)?.size ?: 0} 字",
-                        fontSize = Font.caption,
-                        color = AxisColors.TextSecondary
-                    )
                     Spacer(Modifier.weight(1f))
                     GhostButton(
                         if (state.tapMode == TapMode.CHAR) "逐字敲" else "快敲",
@@ -2383,6 +2389,30 @@ private fun TapScreen(state: AxisState) {
                     ) {
                         state.tapMode = if (state.tapMode == TapMode.CHAR) TapMode.LINE else TapMode.CHAR
                     }
+                }
+                Spacer(Modifier.height(6.dp))
+                // 句首回推：只有每句第一个字往前挪，行内字不受影响
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("句首", fontSize = Font.caption, color = AxisColors.TextSecondary)
+                    GhostButton("−10", Modifier.height(28.dp)) {
+                        state.leadMs = (state.leadMs - 10).coerceIn(0, 300)
+                    }
+                    Text(
+                        text = "${state.leadMs}ms",
+                        fontSize = Font.caption,
+                        color = AxisColors.TextSecondary
+                    )
+                    GhostButton("+10", Modifier.height(28.dp)) {
+                        state.leadMs = (state.leadMs + 10).coerceIn(0, 300)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "第 ${(state.cursorLine + 1).coerceAtMost(state.draft.size)} 句 · " +
+                            "${state.wordsDone.getOrNull(state.cursorLine)?.count { it != null } ?: 0}/" +
+                            "${state.wordsDone.getOrNull(state.cursorLine)?.size ?: 0} 字",
+                        fontSize = Font.caption,
+                        color = AxisColors.TextSecondary
+                    )
                 }
             }
 

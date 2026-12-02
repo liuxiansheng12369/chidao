@@ -26,6 +26,12 @@ object UpdateChecker {
     private const val MODULE_JSON = "https://modules.lsposed.org/module/$MODULE_PKG.json"
     private const val MODULE_PAGE = "https://modules.lsposed.org/module/$MODULE_PKG"
     private const val GITHUB_RELEASES = "https://api.github.com/repos/Xposed-Modules-Repo/$MODULE_PKG/releases"
+    /** 模块仓库的 Release 订阅源：无需登录、不限流，api.github.com 被限流时靠它 */
+    private const val ATOM_MODULE = "https://github.com/Xposed-Modules-Repo/$MODULE_PKG/releases.atom"
+    /** 主仓库的 Release 订阅源，tag 同样是 <versionCode>-<versionName> */
+    private const val ATOM_MAIN = "https://github.com/liuxiansheng12369/chidao/releases.atom"
+    private const val MODULE_REPO = "Xposed-Modules-Repo/$MODULE_PKG"
+    private const val MAIN_REPO = "liuxiansheng12369/chidao"
     private const val PREFS = "update_check"
     private const val KEY_LAST_CHECK = "last_check_ms"
     private const val AUTO_INTERVAL_MS = 24L * 60L * 60L * 1000L
@@ -81,7 +87,7 @@ object UpdateChecker {
     fun check(context: Context, force: Boolean): Update? {
         val localCode = localVersionCode(context)
         lastFetchOk = false
-        val remote = runCatching { fetchLatest(localCode) }.getOrNull()
+        val remote = runCatching { fetchLatest(localCode, force) }.getOrNull()
         if (remote != null || lastFetchOk) {
             // 拿到可用数据（有新版本，或确认已是最新）才记时间；
             // 网络失败 / 站点还没抓取都不记，下次启动还能再试
@@ -100,29 +106,49 @@ object UpdateChecker {
     /** 解析结果：parsed=false 表示这份数据读不了（404 / 结构不对），可以换源再试 */
     private class Parsed(val ok: Boolean, val update: Update?)
 
-    private fun fetchLatest(localCode: Int): Update? {
-        // 源 1：模块仓库站点 JSON（含 tag / CDN 直链）
-        get(MODULE_JSON)?.let { json ->
-            val parsed = parseModuleJson(json, localCode)
-            if (parsed.ok) {
-                lastFetchOk = true
-                Log.i(TAG, "主源解析成功：${if (parsed.update == null) "无新版本" else "新版 ${parsed.update.versionName}"}（本地 $localCode）")
-                return parsed.update
+    private fun fetchLatest(localCode: Int, deep: Boolean): Update? {
+        var best: Update? = null
+        var gotData = false
+
+        // 每个源的结论都单独打一行，查不到时一眼能看出是哪边没给
+        fun consider(parsed: Parsed, label: String) {
+            if (!parsed.ok) {
+                Log.w(TAG, "$label：数据不可用")
+                return
             }
-            Log.w(TAG, "主源 JSON 结构不可用，转 GitHub API")
+            gotData = true
+            val u = parsed.update
+            if (u == null) {
+                Log.i(TAG, "$label：无新版本")
+                return
+            }
+            if (best == null || u.versionCode > best!!.versionCode) {
+                best = u
+                Log.i(TAG, "$label：新版 ${u.versionName}（${u.versionCode}）")
+            } else {
+                Log.i(TAG, "$label：${u.versionName}（${u.versionCode}）不比已找到的新")
+            }
         }
 
-        // 源 2：GitHub API（站点还没抓取到时靠它兜底，字段名不同）
-        get(GITHUB_RELEASES, accept = "application/vnd.github+json")?.let { json ->
-            val parsed = parseGithubJson(json, localCode)
-            if (parsed.ok) {
-                lastFetchOk = true
-                Log.i(TAG, "GitHub 兜底解析成功：${if (parsed.update == null) "无新版本" else "新版 ${parsed.update.versionName}"}（本地 $localCode）")
-                return parsed.update
+        // 源 1：模块仓库站点 JSON（国内直达，但站点收录有延迟）
+        get(MODULE_JSON)?.let { consider(parseModuleJson(it, localCode), "站点") }
+
+        // 自动检查（每次打开 App）先问站点这一处；站点还没收录新版本时（best 仍为空）继续问仓库两边，
+        // 否则刚发的版本在站点收录前永远查不出来。手动点「检查」则三处都比一遍。
+        if (deep || best == null) {
+            get(ATOM_MODULE, accept = "application/atom+xml", connectTimeoutMs = 3000)
+                ?.let { consider(parseAtom(it, localCode, MODULE_REPO), "模块仓库") }
+            get(ATOM_MAIN, accept = "application/atom+xml", connectTimeoutMs = 3000)
+                ?.let { consider(parseAtom(it, localCode, MAIN_REPO), "主仓库") }
+            // 订阅源也拿不到时，最后试一次 GitHub API（可能被限流）
+            if (best == null && !gotData) {
+                get(GITHUB_RELEASES, accept = "application/vnd.github+json")
+                    ?.let { consider(parseGithubJson(it, localCode), "GitHub API") }
             }
-            Log.w(TAG, "GitHub 兜底 JSON 结构不可用")
         }
-        return null
+
+        if (gotData) lastFetchOk = true
+        return best
     }
 
     private fun parseModuleJson(json: String, localCode: Int): Parsed {
@@ -159,7 +185,7 @@ object UpdateChecker {
                 val candidate = Update(
                     versionCode = code,
                     versionName = name,
-                    notes = cleanHtml(r.optString("descriptionHTML")),
+                    notes = cleanNotes(r.optString("descriptionHTML")),
                     downloadUrl = download,
                     originalUrl = original,
                     pageUrl = r.optString("url").ifBlank { MODULE_PAGE },
@@ -170,6 +196,45 @@ object UpdateChecker {
             Parsed(true, best)
         }.getOrElse { t ->
             Log.w(TAG, "主源解析异常：${t.message}")
+            Parsed(false, null)
+        }
+    }
+
+    /**
+     * 解析 GitHub 的 releases.atom（订阅源，不用登录也不限流）。
+     * 每个 entry 的 link 里带着 tag，形如 /releases/tag/2907-2.6.0；
+     * 正文在 content 里，是 HTML（有的还被转义过），交给 cleanNotes 收拾。
+     */
+    private fun parseAtom(xml: String, localCode: Int, repo: String): Parsed {
+        return runCatching {
+            var best: Update? = null
+            val entryRe = Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
+            val linkRe = Regex("<link[^>]*href=\"([^\"]*?/releases/tag/[^\"]+)\"")
+            val contentRe = Regex("<content[^>]*>(.*?)</content>", RegexOption.DOT_MATCHES_ALL)
+            for (m in entryRe.findAll(xml)) {
+                val body = m.groupValues[1]
+                val page = linkRe.find(body)?.groupValues?.get(1) ?: continue
+                val tag = page.substringAfterLast("/releases/tag/", "").trim()
+                if (tag.isBlank()) continue
+                val code = tag.substringBefore('-').toIntOrNull() ?: continue
+                if (code <= localCode) continue
+                val name = tag.substringAfter('-', "").ifBlank { code.toString() }
+                val html = contentRe.find(body)?.groupValues?.get(1) ?: ""
+                val apk = "https://github.com/$repo/releases/download/$tag/Chidao-$tag.apk"
+                val candidate = Update(
+                    versionCode = code,
+                    versionName = name,
+                    notes = cleanNotes(html),
+                    downloadUrl = apk,
+                    originalUrl = page,
+                    pageUrl = page,
+                    sizeBytes = 0L,
+                )
+                if (best == null || candidate.versionCode > best.versionCode) best = candidate
+            }
+            Parsed(true, best)
+        }.getOrElse { t ->
+            Log.w(TAG, "订阅源解析异常：${t.message}")
             Parsed(false, null)
         }
     }
@@ -205,7 +270,7 @@ object UpdateChecker {
                 val candidate = Update(
                     versionCode = code,
                     versionName = name,
-                    notes = cleanHtml(r.optString("body")),
+                    notes = cleanNotes(r.optString("body")),
                     downloadUrl = "",
                     originalUrl = download,
                     pageUrl = r.optString("html_url").ifBlank { MODULE_PAGE },
@@ -220,12 +285,16 @@ object UpdateChecker {
         }
     }
 
-    private fun get(url: String, accept: String = "application/json"): String? {
+    private fun get(
+        url: String,
+        accept: String = "application/json",
+        connectTimeoutMs: Int = CONNECT_TIMEOUT,
+    ): String? {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = CONNECT_TIMEOUT
-                readTimeout = READ_TIMEOUT
+                connectTimeout = connectTimeoutMs
+                readTimeout = connectTimeoutMs + 2000
                 requestMethod = "GET"
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "Chidao-UpdateCheck")
@@ -245,13 +314,27 @@ object UpdateChecker {
         }
     }
 
-    /** Release 正文是 HTML / Markdown，这里压成一行纯文本，只留前 160 字给界面用 */
-    private fun cleanHtml(html: String): String {
-        if (html.isBlank()) return ""
-        var s = html.replace(Regex("<[^>]+>"), " ")
-        s = s.replace("&nbsp;", " ").replace("&amp;", "&").replace("&quot;", "\"")
-            .replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
-        s = s.replace(Regex("\\s+"), " ").trim()
-        return if (s.length > 160) s.take(160) + "…" else s
+    /**
+     * 更新日志要能分段看：把 HTML / Markdown 收拾成带换行的纯文本，
+     * 保留“增加 / 修改 / 修复”这些标题行和每条，只去掉装饰符号。
+     */
+    private fun cleanNotes(raw: String): String {
+        if (raw.isBlank()) return ""
+        var s = raw
+        // 先反转义，再剥标签：atom 里的正文常常是被转义过的 HTML
+        s = s.replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+        s = s.replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+        s = s.replace(Regex("</(p|div|li|h[1-6]|tr)>", RegexOption.IGNORE_CASE), "\n")
+        s = s.replace(Regex("<li[^>]*>", RegexOption.IGNORE_CASE), "- ")
+        s = s.replace(Regex("<[^>]+>"), "")
+        s = s.replace("\r", "")
+        s = s.replace(Regex("(?m)^\\s{0,3}#{1,6}\\s*"), "")
+        s = s.replace("**", "").replace("`", "")
+        s = s.replace(Regex("[ \\t]+"), " ")
+        s = s.replace(Regex("\\n\\s*\\n(\\s*\\n)+"), "\n\n")
+        val out = s.trim()
+        return if (out.length > 1200) out.take(1200) + "…" else out
     }
 }

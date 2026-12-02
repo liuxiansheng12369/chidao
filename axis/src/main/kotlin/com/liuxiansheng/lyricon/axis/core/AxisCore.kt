@@ -20,6 +20,12 @@ enum class Precision { CHAR, LINE }
 data class AxisWord(
     val text: String,
     val beginMs: Long,
+    /**
+     * 这个字唱到什么时候。
+     * 行内字 = 下一个字的开始；每行最后一个字 = 换行那一刻（也就是下一行的开始）。
+     * 旧轴没有这个字段，读出来是 0，渲染时按「下一个字的开始」兜底。
+     */
+    val endMs: Long = 0L,
 )
 
 @Serializable
@@ -174,6 +180,8 @@ object AxisValidator {
 
     const val MIN_GAP_MS = 300L        // 行与行之间
     const val MIN_CHAR_GAP_MS = 80L    // 字与字之间
+    /** 整行只有一个字、推不出本行节奏时，给这个字收尾用的默认长度。 */
+    const val SINGLE_CHAR_TAIL_MS = 250L
 
     /** 保存前的异常检查：不递增、间隔过短、越界。 */
     fun issues(lines: List<AxisLine>, durationMs: Long): List<AxisIssue> {
@@ -332,7 +340,10 @@ object AxisValidator {
         }
     }
 
-    /** 带逐字时间的版本：wordsByLine 里 null 表示这行没敲过字，由 fillWords 均分补上。 */
+    /**
+     * 带逐字时间的版本：wordsByLine 里 null 表示这行没敲过字，由 fillWords 均分补上。
+     * 每个字都记开始和结束：行内字的结束 = 下一个字的开始；一行最后一个字的结束 = 换行那一刻（下一行起点）。
+     */
     fun toAxisLines(
         texts: List<String>,
         begins: List<Long>,
@@ -340,14 +351,24 @@ object AxisValidator {
         wordsByLine: List<List<Long?>?>,         // 每行每字的时间；行级 null=整行没敲，字级 null=该字没敲
     ): List<AxisLine> = texts.indices.map { i ->
         val begin = begins[i]
-        val end = if (i < begins.size - 1) begins[i + 1] else durationMs
-        val endSafe = end.coerceAtLeast(begin)
+        val nextBegin = if (i < begins.size - 1) begins[i + 1] else durationMs
+        val hardEnd = nextBegin.coerceAtLeast(begin)
         val tokens = AxisTokenizer.split(texts[i])
-        val words = wordsByLine.getOrNull(i)?.let { done ->
-            val filled = AxisValidator.fillWords(done, begin, endSafe)
-            tokens.mapIndexed { wi, t -> AxisWord(t, filled.getOrElse(wi) { begin }) }
+        val filled = wordsByLine.getOrNull(i)?.let { done ->
+            AxisValidator.fillWords(done, begin, hardEnd)
+        }
+        // 每个字都记「开始 + 结束」：行内字的结束 = 下一个字的开始；
+        // 每行最后一个字的结束 = 这一行结束，也就是换行那一刻（下一行的开始）。
+        // 快歌就连续敲，点挨得近；慢歌点离得远，时长自然就长——都由手的节奏决定。
+        val words = filled?.let { times ->
+            tokens.mapIndexed { wi, t ->
+                val b = times.getOrElse(wi) { begin }
+                val e = if (wi < tokens.size - 1) times.getOrElse(wi + 1) { hardEnd } else hardEnd
+                AxisWord(t, b, e.coerceAtLeast(b + 1L))
+            }
         } ?: emptyList()
-        AxisLine(i = i, text = texts[i], beginMs = begin, endMs = endSafe, words = words)
+        val end = hardEnd
+        AxisLine(i = i, text = texts[i], beginMs = begin, endMs = end, words = words)
     }
 }
 

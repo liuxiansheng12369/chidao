@@ -4,12 +4,12 @@ $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 Set-Location $root
 
-$env:JAVA_HOME = "C:\Users\Administrator\.jdks\jbr-17.0.14"
-$env:ANDROID_HOME = "D:\Android\Sdk"
+$env:JAVA_HOME = if (Test-Path 'D:\Android\Android Studio\jbr') { 'D:\Android\Android Studio\jbr' } else { $env:JAVA_HOME }
+$env:ANDROID_HOME = 'D:\Android\Sdk'
 $env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:PATH"
 
-Write-Host "开始编译测试版（:lyricon:assembleDebug）..." -ForegroundColor Cyan
-& .\gradlew.bat :lyricon:assembleDebug
+Write-Host "开始编译测试版（:lyricon:assembleStandardDebug）..." -ForegroundColor Cyan
+& .\gradlew.bat :lyricon:assembleStandardDebug
 if ($LASTEXITCODE -ne 0) { Write-Error "编译失败"; exit 1 }
 
 # 构建完成后从产物 APK 文件名读取版本号（appVersionName 只是本次构建的内存值，不落盘）
@@ -30,7 +30,7 @@ if ($stringsContent -match '<string name="app_name">([^<]+)</string>') {
     Write-Error "找不到应用名称"; exit 1
 }
 
-$apk = Get-ChildItem (Join-Path $root "build\all-apks\debug\*.apk") | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$apk = Get-ChildItem (Join-Path $root "build\all-apks\debug") -Filter "词岛-*-debug-arm64-v8a.apk" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $apk) { Write-Error "找不到 APK"; exit 1 }
 $outPath = Join-Path $apk.DirectoryName "$appName-$versionName-测试版.apk"
 Copy-Item $apk.FullName $outPath -Force

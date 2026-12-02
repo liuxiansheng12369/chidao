@@ -533,32 +533,7 @@ private fun HomeScreen(
                     } else {
                         Color.White.copy(alpha = 0.80f)
                     }
-                    // 有新版本时在右上角挂一枚提示，点开就是关于页（自动检查一天一次，失败不显示）
-                    com.liuxiansheng.lyricon.app.util.UpdateChecker.result.value?.let { upd ->
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 8.dp)
-                                .background(
-                                    (skin?.accent ?: Color(0xFF4F7CFF)).copy(alpha = 0.18f),
-                                    RoundedCornerShape(14.dp)
-                                )
-                                .border(
-                                    1.dp,
-                                    (skin?.accent ?: Color(0xFF4F7CFF)).copy(alpha = 0.45f),
-                                    RoundedCornerShape(14.dp)
-                                )
-                                .clickable { onOpenAbout() }
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "有新版本 ${upd.versionName}",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = skin?.accent ?: Color(0xFF4F7CFF),
-                            )
-                        }
-                    }
+                    // 右上角只留重启这一枚；更新提示放在「模块状态」卡里，别压住按钮
                     Box(
                         modifier = Modifier
                             .background(btnBg, RoundedCornerShape(14.dp))
@@ -650,6 +625,12 @@ private fun HomeScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                             }
+                            // 有新版本 / 歌词源可更新时，紧跟「模块状态」这块补提示
+                            HomeUpdateLines(
+                                onOpenAdvanced = onOpenAdvanced,
+                                onOpenLyricSource = onOpenLyricSource,
+                                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp),
+                            )
                         }
                         "master" -> {
                             SectionTitle(
@@ -925,11 +906,14 @@ private fun HomeQuickActions(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 scope.launch {
-                    storeUpdates = withContext(Dispatchers.IO) {
+                    val n = withContext(Dispatchers.IO) {
                         runCatching {
                             com.liuxiansheng.lyricon.app.store.StoreRepository.updateCount(context)
                         }.getOrDefault(0)
                     }
+                    storeUpdates = n
+                    // 首页右上角的提示也读这个数
+                    com.liuxiansheng.lyricon.app.store.StoreBadge.updates.value = n
                 }
             }
         }

@@ -27,15 +27,14 @@ configure<LibraryExtension> {
         buildConfigField("long", "BUILD_TIME", "${buildTime}L")
     }
 
+    // 只有 standard 一个 flavor：`zh` 曾与它唯一的差别是一个无人读取的
+    // BuildConfig 开关（ENABLE_CHINESE_CONVERSION），编出来的内容完全相同，
+    // 留着只会让 root 的 :app:assembleDebug 把库编两遍。简繁转换走设置页 + opencc-lite。
     flavorDimensions += "locale"
     productFlavors {
         create("standard") {
             dimension = "locale"
             buildConfigField("boolean", "ENABLE_CHINESE_CONVERSION", "false")
-        }
-        create("zh") {
-            dimension = "locale"
-            buildConfigField("boolean", "ENABLE_CHINESE_CONVERSION", "true")
         }
     }
 

@@ -35,15 +35,26 @@ data class NowPlaying(
 object NowPlayingReader {
     fun read(context: Context): NowPlaying {
         val p = LiveStateProvider.livePrefs(context)
+        val playing = p.getBoolean(LiveStateProvider.KEY_PLAYING, false)
+        val rawPos = p.getLong(LiveStateProvider.KEY_POSITION_MS, 0L)
+        // SystemUI 那一侧是每 500ms 才推一帧（位置按 500ms 分桶），直接拿去打轴
+        // 只能落到半秒格子上。这里按「距离这一帧送达过了多久」往前补，把台阶抹平。
+        val at = p.getLong(LiveStateProvider.KEY_UPDATED_AT, 0L)
+        val pos = if (playing && at > 0L) {
+            val dt = (System.currentTimeMillis() - at).coerceIn(0L, 2_000L)
+            rawPos + dt
+        } else {
+            rawPos
+        }
         return NowPlaying(
             title = p.getString(LiveStateProvider.KEY_TITLE, "").orEmpty(),
             artist = p.getString(LiveStateProvider.KEY_ARTIST, "").orEmpty(),
-            playing = p.getBoolean(LiveStateProvider.KEY_PLAYING, false),
+            playing = playing,
             packageName = p.getString(LiveStateProvider.KEY_PKG, "").orEmpty(),
             lyric = p.getString(LiveStateProvider.KEY_LYRIC, "").orEmpty(),
             next = p.getString(LiveStateProvider.KEY_NEXT, "").orEmpty(),
             durationMs = p.getLong(LiveStateProvider.KEY_DURATION_MS, 0L),
-            positionMs = p.getLong(LiveStateProvider.KEY_POSITION_MS, 0L),
+            positionMs = pos,
             updatedAt = p.getLong(LiveStateProvider.KEY_UPDATED_AT, 0L),
             providerPackage = p.getString(LiveStateProvider.KEY_PROVIDER_PKG, "").orEmpty(),
             providerPlayerPackage = p.getString(LiveStateProvider.KEY_PROVIDER_PLAYER, "").orEmpty(),

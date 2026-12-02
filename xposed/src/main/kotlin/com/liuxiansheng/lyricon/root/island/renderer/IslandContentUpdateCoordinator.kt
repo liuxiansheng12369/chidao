@@ -609,16 +609,69 @@ internal object IslandContentUpdateCoordinator {
                         RootConstants.KEY_HOOK_ISLAND_PROGRESS_GRADIENT,
                         RootConstants.DEFAULT_HOOK_ISLAND_PROGRESS_GRADIENT
                     ) ||
-                    // 底圈独立开关：底圈开启就需要共享调色板——
-                    // 底圈永远跟随封面取色，不受进度条开关/彩虹渐变控制，只看底圈自己
+                    // 底圈独立开关：底圈永远跟随封面取色，不受进度条开关/彩虹渐变控制，只看底圈自己
                     prefs.getBoolean(
                         RootConstants.KEY_HOOK_ISLAND_PROGRESS_TRACK,
                         RootConstants.DEFAULT_HOOK_ISLAND_PROGRESS_TRACK
-                    )
-        if (!usesCoverPalette) return
+                    ) ||
+                    // 环绕光环"跟随封面"档：同样只吃共享调色板，必须自己算一个消费者，
+                    // 否则底圈一关、进度弧又用彩虹时，光环取不到颜色只能回退固定色
+                    (
+                            prefs.getBoolean(
+                                RootConstants.KEY_HOOK_ISLAND_RING_GLOW,
+                                false
+                            ) &&
+                                    prefs.getInt(
+                                        RootConstants.KEY_HOOK_ISLAND_RING_GLOW_MODE,
+                                        RootConstants.RING_GLOW_MODE_FIXED
+                                    ) == RootConstants.RING_GLOW_MODE_FOLLOW_COVER
+                            ) ||
+                    // 超级光效外/内圈"跟随封面"档：同理，各自开着自己看
+                    (
+                            prefs.getBoolean(
+                                RootConstants.KEY_HOOK_ISLAND_OUTER_GLOW_ENABLED,
+                                RootConstants.DEFAULT_HOOK_ISLAND_OUTER_GLOW_ENABLED
+                            ) &&
+                                    (
+                                            (
+                                                    prefs.getBoolean(
+                                                        RootConstants.KEY_HOOK_ISLAND_OUTER_GLOW_OUTER_ENABLED,
+                                                        RootConstants.DEFAULT_HOOK_ISLAND_OUTER_GLOW_OUTER_ENABLED
+                                                    ) &&
+                                                            prefs.getInt(
+                                                                RootConstants.KEY_HOOK_ISLAND_OUTER_GLOW_OUTER_MODE,
+                                                                RootConstants.ISLAND_OUTER_GLOW_MODE_FOLLOW_COVER
+                                                            ) == RootConstants.ISLAND_OUTER_GLOW_MODE_FOLLOW_COVER
+                                                    ) ||
+                                            (
+                                                    prefs.getBoolean(
+                                                        RootConstants.KEY_HOOK_ISLAND_OUTER_GLOW_INNER_ENABLED,
+                                                        RootConstants.DEFAULT_HOOK_ISLAND_OUTER_GLOW_INNER_ENABLED
+                                                    ) &&
+                                                            prefs.getInt(
+                                                                RootConstants.KEY_HOOK_ISLAND_OUTER_GLOW_INNER_MODE,
+                                                                RootConstants.ISLAND_OUTER_GLOW_MODE_FOLLOW_COVER
+                                                            ) == RootConstants.ISLAND_OUTER_GLOW_MODE_FOLLOW_COVER
+                                                    )
+                                            )
+                            )
+        if (!usesCoverPalette) {
+            HookLogger.dState(
+                stateId = "IslandContentUpdateCoordinator.coverGate:$packageName",
+                tag = "IslandContentUpdateCoordinator",
+                state = "no_consumer"
+            ) {
+                "共享取色跳过: 当前没有任何消费者需要封面颜色, package=$packageName"
+            }
+            return
+        }
 
         val rawAlbumArt = mediaInfo.albumArt
         val albumArt = rawAlbumArt?.takeUnless { it.isRecycled } ?: run {
+            HookLogger.i(
+                "IslandContentUpdateCoordinator",
+                "共享取色未执行: albumArt 不可用(raw=${rawAlbumArt == null}, recycled=${rawAlbumArt?.isRecycled == true}) pkg=$packageName"
+            )
             HookLogger.dState(
                 stateId = "IslandContentUpdateCoordinator.coverInput",
                 tag = "IslandContentUpdateCoordinator",

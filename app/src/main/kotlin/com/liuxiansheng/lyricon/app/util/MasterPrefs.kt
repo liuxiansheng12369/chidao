@@ -94,6 +94,15 @@ object MasterPrefs : PrefsBridge {
     const val KEY_ISLAND_LYRIC_APP_FILTER_BLACK = "key_hook_island_lyric_app_filter_black"
     const val KEY_ISLAND_LYRIC_APP_FILTER_NO_ISLAND = "key_hook_island_lyric_app_filter_no_island"
 
+/**
+ * 应用过滤总开关（boolean）。界面上的「歌词应用过滤」开关，
+ * 开 = 启用过滤（具体用哪种过滤看 MODE），关 = MODE 写 0 且记住上次模式。
+ */
+const val KEY_ISLAND_LYRIC_APP_FILTER_ENABLED = "key_hook_island_lyric_app_filter_enabled"
+
+/** 上次选过的过滤模式（1 白名单 / 2 黑名单），总开关重新打开时恢复用 */
+const val KEY_ISLAND_LYRIC_APP_FILTER_LAST_MODE = "key_hook_island_lyric_app_filter_last_mode"
+
     // 样式 & 字体
     const val KEY_TEXT_SIZE = "key_hook_text_size"
     const val KEY_TEXT_SIZE_RATIO = "key_hook_text_size_ratio"
@@ -200,12 +209,12 @@ object MasterPrefs : PrefsBridge {
     const val KEY_ISLAND_PROGRESS_BAR_PULSE = "island_progress_bar_pulse"
     const val KEY_ISLAND_PROGRESS_BAR_STYLE = "island_progress_bar_style"
     const val KEY_ISLAND_PROGRESS_BAR_TRACK_ENABLED = "island_progress_bar_track_enabled"
-    // ===== 超级岛环绕律动（粒子 / 光圈两种） =====
+    // ===== 超级岛环绕律动（环绕光环 / 环绕粒子两种） =====
     const val KEY_ISLAND_PARTICLE_MOTION_ENABLED = "island_particle_motion_enabled"
     const val KEY_ISLAND_RING_GLOW_ENABLED = "island_ring_glow_enabled"
     const val KEY_HOOK_ISLAND_PARTICLE_MOTION = "key_hook_island_particle_motion"
     const val KEY_HOOK_ISLAND_RING_GLOW = "key_hook_island_ring_glow"
-    // 环绕光圈颜色：0=跟随封面 1=固定色（16 色预设） 2=自定义色
+    // 环绕光环颜色：0=跟随封面 1=固定色（16 色预设） 2=自定义色
     const val KEY_ISLAND_RING_GLOW_MODE = "island_ring_glow_mode"
     const val KEY_ISLAND_RING_GLOW_COLOR = "island_ring_glow_color"
     const val KEY_ISLAND_RING_GLOW_CUSTOM_COLOR = "island_ring_glow_custom_color"

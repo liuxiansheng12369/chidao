@@ -40,9 +40,18 @@ internal object IslandAudioEnergy {
     private const val BAR_COUNT = 32
     private const val BEAT_DECAY_SEC = 0.28f
 
+    /** 采集启动失败后的重试冷却（ms） */
+    private const val RETRY_COOLDOWN_MS = 3_000L
+
     private var visualizer: Visualizer? = null
     private var holders = 0
-    private var failed = false
+
+    /**
+     * 词岛追加（2026-11-29）：原来一次失败就永久封死（failed=true），
+     * 表现为「重启状态栏后第一次光环消失、再重启才恢复」。改成失败冷却重试。
+     */
+    private var retryNotBeforeMs = 0L
+    private var failCount = 0
     private val levels = FloatArray(BAR_COUNT)
 
     @Volatile
@@ -54,11 +63,19 @@ internal object IslandAudioEnergy {
 
     fun acquire(): Boolean {
         synchronized(this) {
+            if (visualizer != null) {
+                holders++
+                return true
+            }
+            if (SystemClock.uptimeMillis() < retryNotBeforeMs) return false
             holders++
-            if (visualizer != null) return true
-            if (failed) return false
+            var v: Visualizer? = null
             return try {
-                val v = Visualizer(0)
+                v = Visualizer(0)
+                // 小米定制 Visualizer(0) 可能拿到一个已 enabled 的实例，
+                // 此时 setCaptureSize 会抛 IllegalStateException: called in wrong state: 2，
+                // 所以先确保它处于关闭态再设参数。
+                runCatching { v.enabled = false }
                 v.captureSize = minOf(1024, Visualizer.getCaptureSizeRange()[1])
                 v.setDataCaptureListener(
                     object : Visualizer.OnDataCaptureListener {
@@ -84,11 +101,20 @@ internal object IslandAudioEnergy {
                 )
                 v.enabled = true
                 visualizer = v
+                failCount = 0
                 HookLogger.i(TAG, "音频采集已启动")
                 true
             } catch (t: Throwable) {
-                failed = true
-                HookLogger.i(TAG, "音频采集启动失败: ${t.javaClass.simpleName} ${t.message}")
+                // 失败要回退占位计数，否则 holders 只增不减，release 永远到不了 0
+                holders--
+                runCatching { v?.release() }
+                failCount++
+                retryNotBeforeMs = SystemClock.uptimeMillis() + RETRY_COOLDOWN_MS
+                HookLogger.i(
+                    TAG,
+                    "音频采集启动失败(第${failCount}次，${RETRY_COOLDOWN_MS}ms 后重试): " +
+                        "${t.javaClass.simpleName} ${t.message}"
+                )
                 false
             }
         }
@@ -332,6 +358,10 @@ internal object IslandRingGlowOverlay {
     @Volatile
     private var cachedAtMs = 0L
 
+    /** 诊断用：上次打日志的跟随封面取色值，只在变化时打一条，避免每帧刷屏。 */
+    @Volatile
+    private var lastFollowCoverColor = 0
+
     /** 彩虹档的 16 色环（首尾同色，收成闭环）。 */
     private val RING_RAINBOW_COLORS = intArrayOf(
         0xFFFF3B30.toInt(), // 红
@@ -385,6 +415,18 @@ internal object IslandRingGlowOverlay {
                     ?.let { CoverColorHelper.getCachedColors(useGradient = false, session = it) }
                     ?.first?.firstOrNull()
             }.getOrNull() ?: fixed
+        }
+        // 诊断（仅跟随封面档）：颜色变化时打一条，直接看取色链路是否拿到封面色
+        if (mode == RootConstants.RING_GLOW_MODE_FOLLOW_COVER && color != lastFollowCoverColor) {
+            lastFollowCoverColor = color
+            HookLogger.i(
+                TAG,
+                "跟随封面取色: color=#%06X session=%s artwork=%s".format(
+                    color and 0xFFFFFF,
+                    CoverColorHelper.currentSession() != null,
+                    CoverColorHelper.currentArtworkRequest() != null
+                )
+            )
         }
         cachedColor = color
         cachedAtMs = nowMs
