@@ -186,38 +186,6 @@ private fun CreditAuthorRow(author: String, url: String, note: String) {
     }
 }
 
-/** 分区标题下面一行：这批源由谁制作，点名字去主页。 */
-@Composable
-private fun SourceCreditLine(source: StoreSource) {
-    val context = LocalContext.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 24.dp, end = 20.dp, top = 2.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text = "由 ", fontSize = 11.sp, color = mutedInk())
-        Text(
-            text = source.author,
-            fontSize = 11.sp,
-            color = ACCENT,
-            modifier = Modifier.clickable {
-                runCatching {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse(source.authorUrl))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                }
-            },
-        )
-        Text(
-            text = " 制作 · ${source.credit} · 看主页",
-            fontSize = 11.sp,
-            color = mutedInk(),
-        )
-    }
-}
-
 @Composable
 fun StoreScreen(onBack: () -> Unit, onOpenLyricSource: () -> Unit) {
     val context = LocalContext.current
@@ -232,7 +200,6 @@ fun StoreScreen(onBack: () -> Unit, onOpenLyricSource: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf(0) }
     var sourceTab by remember { mutableStateOf(StoreSource.TOMAKINO) }
-    var titleExpanded by remember { mutableStateOf(false) }
     var expandedNotes by remember { mutableStateOf<String?>(null) }
     // 长按已装的源 → 弹卸载确认（系统弹窗最终确认，这里只负责把目标挑出来）
     var uninstallTarget by remember { mutableStateOf<StoreItem?>(null) }
@@ -351,7 +318,6 @@ fun StoreScreen(onBack: () -> Unit, onOpenLyricSource: () -> Unit) {
 
                     SourceTabRow(sourceTab) {
                         sourceTab = it
-                        titleExpanded = false
                     }
 
                     FilterRow(filter) { filter = it }
@@ -425,14 +391,6 @@ fun StoreScreen(onBack: () -> Unit, onOpenLyricSource: () -> Unit) {
                                 },
                             )
                         }
-                        // 一个作者一页；标题可折叠，点一下才展开作者那一行说明
-                        SectionTitle(
-                            text = sourceTab.sectionTitle ?: sourceTab.author,
-                            collapsible = true,
-                            expanded = titleExpanded,
-                            onToggleExpanded = { titleExpanded = !titleExpanded },
-                        )
-                        if (titleExpanded) SourceCreditLine(sourceTab)
                         SectionCard {
                             Column {
                                 visible.forEachIndexed { index, item ->

@@ -27,6 +27,10 @@ object StatusBarPrefs : PrefsBridge {
     /** 状态栏歌词总开关（与超级岛同键名，但存在独立文件里，互不影响） */
     const val KEY_HOOK_ENABLE_STATUS_BAR_LYRIC = "key_hook_enable_status_bar_lyric"
 
+    /** 下集预览 / 模拟逐字：2026-12-01 从主设置拆出，状态栏用自己的键 */
+    const val KEY_NEXT_LYRIC_LINE = "key_hook_status_bar_lyric_next_lyric_line"
+    const val KEY_SIMULATE_UNTIMED_WORD = "key_hook_status_bar_lyric_simulate_untimed_word"
+
     /** 本进程刚写入的值：remote 的 apply 是异步提交，保证"写后立即读"拿到新值。 */
     private val recentWrites = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
@@ -128,6 +132,30 @@ object StatusBarPrefs : PrefsBridge {
     override fun setInt(context: Context, key: String, value: Int) = write(context, key, value)
     override fun setFloat(context: Context, key: String, value: Float) = write(context, key, value)
     override fun setString(context: Context, key: String, value: String?) = write(context, key, value)
+
+    /**
+     * 2026-12-01 一次性迁移：
+     * 「下一句预览」「模拟逐字」原来是共用超级岛的主键，现在状态栏改读自己的键。
+     * 老用户升级后，状态栏文件里还没有新键，就把主文件里的旧值搬过来，避免看起来"设置丢了"。
+     * 只在状态栏文件缺该键时写一次；之后两边各改各的，互不影响。
+     */
+    fun migrateFromMasterOnce(context: Context) {
+        val local = localPrefs(context)
+        if (!local.contains(KEY_NEXT_LYRIC_LINE)) {
+            setBoolean(
+                context,
+                KEY_NEXT_LYRIC_LINE,
+                MasterPrefs.getBoolean(context, MasterPrefs.KEY_NEXT_LYRIC_LINE, false)
+            )
+        }
+        if (!local.contains(KEY_SIMULATE_UNTIMED_WORD)) {
+            setBoolean(
+                context,
+                KEY_SIMULATE_UNTIMED_WORD,
+                MasterPrefs.getBoolean(context, MasterPrefs.KEY_SIMULATE_UNTIMED_WORD, false)
+            )
+        }
+    }
 
     /** 服务绑定后调用一次：把本地文件的全部键灌回 remote 并广播（对齐上游 syncAllPreferences）。 */
     fun syncAllToRemote(context: Context) {

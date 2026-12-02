@@ -96,6 +96,11 @@ private const val SB_FONT_WEIGHT = "key_hook_status_bar_lyric_font_weight"
 private const val SB_SWITCH_ANIM = "key_hook_status_bar_lyric_switch_anim"
 // 状态栏自己的持续动画效果（编号与超级岛共用，配置键独立）
 private const val SB_LYRIC_EFFECT = "key_hook_status_bar_lyric_effect"
+// 2026-12-01：下集预览 / 模拟逐字改独立键，超级岛那边开关不再带动状态栏
+private const val SB_NEXT_LYRIC_LINE = "key_hook_status_bar_lyric_next_lyric_line"
+private const val SB_SIMULATE_UNTIMED_WORD = "key_hook_status_bar_lyric_simulate_untimed_word"
+// 副行字号比例（百分比，独立于超级岛的 key_hook_text_size_ratio）
+private const val SB_TEXT_SIZE_RATIO_PCT = "key_hook_status_bar_lyric_text_size_ratio_pct"
 
 // 默认值（与 xposed 侧一致）
 private const val SB_DEF_INSERTION = 1          // AFTER_CLOCK
@@ -132,6 +137,9 @@ private const val SB_DEF_COVER_COLOR = false
 private const val SB_DEF_FONT_FAMILY = 0     // 系统默认 sans-serif
 private const val SB_DEF_BOLD = true         // 默认加粗（保持原硬编码行为）
 private const val SB_DEF_FONT_WEIGHT = 5     // 粗体 700
+private const val SB_DEF_NEXT_LYRIC_LINE = false
+private const val SB_DEF_SIMULATE_UNTIMED_WORD = false
+private const val SB_DEF_TEXT_SIZE_RATIO_PCT = 92   // 与原写死 12sp / 主行 13sp 对齐
 
 // 播放进度条（键名 lyric_style_base_*）
 private const val SB_PROGRESS_ENABLED = "lyric_style_base_show_progress_bar"
@@ -440,6 +448,33 @@ fun StatusBarLyricSettingsScreen() {
                                     0xFF000000.toInt() to "黑色",
                                 )
                             },
+                        )
+                        // 2026-12-01：状态栏自己的两项，与超级岛各管各的
+                        PrefSwitch(
+                            context = context,
+                            bridge = StatusBarPrefs,
+                            key = SB_NEXT_LYRIC_LINE,
+                            default = SB_DEF_NEXT_LYRIC_LINE,
+                            title = "下一句预览",
+                            summary = "状态栏副行显示下一句歌词（有翻译时优先显示翻译）",
+                        )
+                        // 副行字号比例：紧跟下一句预览，因为它调的就是副行
+                        NumberInputPreference(
+                            context = context,
+                            bridge = StatusBarPrefs,
+                            key = SB_TEXT_SIZE_RATIO_PCT,
+                            default = SB_DEF_TEXT_SIZE_RATIO_PCT,
+                            range = 50..150,
+                            unit = "%",
+                            title = "文字大小比例",
+                        )
+                        PrefSwitch(
+                            context = context,
+                            bridge = StatusBarPrefs,
+                            key = SB_SIMULATE_UNTIMED_WORD,
+                            default = SB_DEF_SIMULATE_UNTIMED_WORD,
+                            title = "模拟逐字",
+                            summary = "没有逐字时间轴时按整行时间均分模拟逐字高亮",
                         )
                     }
 

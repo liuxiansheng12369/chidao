@@ -202,12 +202,52 @@ internal class LyricCanvasPainter {
     /** 一个字的着色画笔（复用，避免每帧 new） */
     private val unitPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
 
-    private fun unitPaintOf(base: TextPaint, colors: IntArray, index: Int, lit: Boolean): TextPaint {
+    /**
+     * 一个字/词单位的着色画笔（复用，避免每帧 new）。
+     *
+     * 调色板有两种用法：
+     * - 色板 ≥3 色（彩虹、逐字多色）：按单位序号循环取色，做出"一字一色"的推进感；
+     * - 正好 2 色：按这一行里的位置在两端色之间做线性插值，
+     *   一行从 A 色平滑过渡到 B 色（封面渐变就是这一档，不再出现"两段色块"）。
+     */
+    private fun unitPaintOf(
+        base: TextPaint,
+        colors: IntArray,
+        index: Int,
+        total: Int,
+        lit: Boolean
+    ): TextPaint {
         unitPaint.set(base)
         unitPaint.shader = null
-        val color = colors[if (index >= 0) (index + paletteOffset) % colors.size else 0]
+        val color = when {
+            colors.isEmpty() -> 0
+            colors.size == 2 && total > 1 -> {
+                val ratio = (index.toFloat() / (total - 1).toFloat()).coerceIn(0f, 1f)
+                lerpColor(colors[0], colors[1], ratio)
+            }
+
+            else -> colors[if (index >= 0) (index + paletteOffset) % colors.size else 0]
+        }
         unitPaint.color = color
         return unitPaint
+    }
+
+    /** 两端色按比例线性插值（含 alpha），用于"一条平滑渐变"的逐字着色。 */
+    private fun lerpColor(from: Int, to: Int, ratio: Float): Int {
+        val a = android.graphics.Color.alpha(from) +
+            ((android.graphics.Color.alpha(to) - android.graphics.Color.alpha(from)) * ratio).toInt()
+        val r = android.graphics.Color.red(from) +
+            ((android.graphics.Color.red(to) - android.graphics.Color.red(from)) * ratio).toInt()
+        val g = android.graphics.Color.green(from) +
+            ((android.graphics.Color.green(to) - android.graphics.Color.green(from)) * ratio).toInt()
+        val b = android.graphics.Color.blue(from) +
+            ((android.graphics.Color.blue(to) - android.graphics.Color.blue(from)) * ratio).toInt()
+        return android.graphics.Color.argb(
+            a.coerceIn(0, 255),
+            r.coerceIn(0, 255),
+            g.coerceIn(0, 255),
+            b.coerceIn(0, 255)
+        )
     }
 
     /**
@@ -230,6 +270,11 @@ internal class LyricCanvasPainter {
         waveOn: Boolean
     ) {
         var idx = 0
+        // 两色渐变的插值基准：这一行一共多少个着色单位（字或整词）
+        val totalUnits = model.words.sumOf { word ->
+            val byChar = word.containsCjk || latinByChar
+            if (!byChar || word.charStartPositions.size < word.chars.size) 1 else word.chars.size
+        }
         for (word in model.words) {
             val byChar = word.containsCjk || latinByChar
             val liftF = if (word.containsCjk) hanLift else latinLift
@@ -238,7 +283,7 @@ internal class LyricCanvasPainter {
             if (!byChar || word.charStartPositions.size < word.chars.size) {
                 drawOneColored(canvas, word.text, 0, word.text.length,
                     word.startPosition, word.startPosition, word.endPosition,
-                    colors, idx, lit, litWidth, clipL, clipR, viewH, baseY, paint,
+                    colors, idx, totalUnits, lit, litWidth, clipL, clipR, viewH, baseY, paint,
                     liftF, waveF, waveOn)
                 idx++
                 continue
@@ -247,7 +292,7 @@ internal class LyricCanvasPainter {
                 drawOneColored(canvas, word.text, i, i + 1,
                     word.charStartPositions[i],
                     word.charStartPositions[i], word.charEndPositions[i],
-                    colors, idx, lit, litWidth, clipL, clipR, viewH, baseY, paint,
+                    colors, idx, totalUnits, lit, litWidth, clipL, clipR, viewH, baseY, paint,
                     liftF, waveF, waveOn)
                 idx++
             }
@@ -257,7 +302,7 @@ internal class LyricCanvasPainter {
     private fun drawOneColored(
         canvas: Canvas, text: String, sIdx: Int, eIdx: Int,
         drawX: Float, unitL: Float, unitR: Float,
-        colors: IntArray, index: Int,
+        colors: IntArray, index: Int, total: Int,
         lit: Boolean, litWidth: Float,
         clipL: Float, clipR: Float,
         viewH: Int, baseY: Float, paint: TextPaint,
@@ -270,7 +315,7 @@ internal class LyricCanvasPainter {
         val vR = min(layerR, clipR)
         if (vR <= vL) return
         val liftY = if (waveOn) waveOffset(litWidth, unitL, unitR, paint.textSize, liftF, waveF) else 0f
-        val p = unitPaintOf(paint, colors, index, lit)
+        val p = unitPaintOf(paint, colors, index, total, lit)
         canvas.withSave {
             clipRect(vL, 0f, vR, viewH.toFloat())
             drawText(text, sIdx, eIdx, drawX, baseY + liftY, p)
@@ -296,6 +341,10 @@ internal class LyricCanvasPainter {
         waveOn: Boolean
     ) {
         var charIndex = 0
+        val totalUnits = model.words.sumOf { word ->
+            val byChar = word.containsCjk || latinByChar
+            if (!byChar || word.charStartPositions.size < word.chars.size) 1 else word.chars.size
+        }
         for (word in model.words) {
             val byChar = word.containsCjk || latinByChar
             val liftF = if (word.containsCjk) hanLift else latinLift
@@ -304,7 +353,7 @@ internal class LyricCanvasPainter {
             if (!byChar || word.charStartPositions.size < word.chars.size) {
                 drawOneEmphasis(canvas, word.text, 0, word.text.length,
                     word.startPosition, word.startPosition, word.endPosition,
-                    charIndex, emphasis, litWidth, clipL, clipR, viewH, baseY,
+                    charIndex, totalUnits, emphasis, litWidth, clipL, clipR, viewH, baseY,
                     paint, liftF, waveF, waveOn)
                 charIndex += word.chars.size
                 continue
@@ -313,7 +362,7 @@ internal class LyricCanvasPainter {
                 drawOneEmphasis(canvas, word.text, i, i + 1,
                     word.charStartPositions[i],
                     word.charStartPositions[i], word.charEndPositions[i],
-                    charIndex + i, emphasis, litWidth, clipL, clipR, viewH, baseY,
+                    charIndex + i, totalUnits, emphasis, litWidth, clipL, clipR, viewH, baseY,
                     paint, liftF, waveF, waveOn)
             }
             charIndex += word.chars.size
@@ -324,7 +373,7 @@ internal class LyricCanvasPainter {
         canvas: Canvas,
         text: String, sIdx: Int, eIdx: Int,
         drawX: Float, unitL: Float, unitR: Float,
-        charIndex: Int,
+        charIndex: Int, totalUnits: Int,
         emphasis: EmphasisGlow,
         litWidth: Float,
         clipL: Float, clipR: Float,
@@ -359,7 +408,11 @@ internal class LyricCanvasPainter {
         // 1.6.18：彩虹模式下必须用该字自己那一色（与暗/亮层同一套取色：调色板 + paletteOffset）。
         // 原实现只把逐字色用在辉光阴影上，字的填充仍然拿 litPaint 单色，
         // 于是只要这行有强调组，整个容器的字都会被刷成同一种颜色（用户看到的「整行变红」）。
-        val ownColor = if (hasRainbowLit) unitPaintOf(paint, litColors, charIndex, true).color else paint.color
+        val ownColor = if (hasRainbowLit) {
+            unitPaintOf(paint, litColors, charIndex, totalUnits, true).color
+        } else {
+            paint.color
+        }
         val drawPaint = if (glowing) {
             emphasisPaint.set(paint)
             emphasisPaint.shader = null
@@ -371,7 +424,7 @@ internal class LyricCanvasPainter {
             emphasisPaint
         } else if (hasRainbowLit) {
             // 没在发光的字也必须按自己那一色画，不能退回单色 litPaint
-            unitPaintOf(paint, litColors, charIndex, true)
+            unitPaintOf(paint, litColors, charIndex, totalUnits, true)
         } else {
             paint
         }

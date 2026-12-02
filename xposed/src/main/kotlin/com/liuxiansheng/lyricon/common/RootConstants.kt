@@ -284,6 +284,17 @@ object RootConstants {
 
     const val KEY_HOOK_STATUS_BAR_LYRIC_EFFECT = "key_hook_status_bar_lyric_effect"
 
+    // 3.0.2026-12-01：状态栏自己的「下集预览」「模拟逐字」。
+    // 此前状态栏直接读超级岛的 KEY_HOOK_NEXT_LYRIC_LINE / KEY_HOOK_SIMULATE_UNTIMED_WORD，
+    // 导致"超级岛开什么，状态栏也跟着变"。现改为各读各的键，互不影响。
+    const val KEY_HOOK_STATUS_BAR_LYRIC_NEXT_LYRIC_LINE = "key_hook_status_bar_lyric_next_lyric_line"
+
+    const val KEY_HOOK_STATUS_BAR_LYRIC_SIMULATE_UNTIMED_WORD = "key_hook_status_bar_lyric_simulate_untimed_word"
+
+    // 副行（下一句预览/翻译）字号占主字号的百分比。状态栏原来写死 12sp（主行 13sp ≈ 92%），
+    // 现在独立可调，与超级岛的 key_hook_text_size_ratio 互不影响。
+    const val KEY_HOOK_STATUS_BAR_LYRIC_TEXT_SIZE_RATIO_PCT = "key_hook_status_bar_lyric_text_size_ratio_pct"
+
     const val KEY_HOOK_TEXT_COLOR_STYLE = "key_hook_text_color_style"
 
     const val KEY_HOOK_TEXT_COLOR = "key_hook_text_color"
@@ -492,6 +503,12 @@ object RootConstants {
     const val DEFAULT_ISLAND_AUTO_HIDE_THRESHOLD = 12
 
     const val DEFAULT_HOOK_STATUS_BAR_LYRIC_EFFECT = 0
+
+    const val DEFAULT_HOOK_STATUS_BAR_LYRIC_NEXT_LYRIC_LINE = false
+
+    const val DEFAULT_HOOK_STATUS_BAR_LYRIC_SIMULATE_UNTIMED_WORD = false
+
+    const val DEFAULT_HOOK_STATUS_BAR_LYRIC_TEXT_SIZE_RATIO_PCT = 92
 
     const val DEFAULT_HOOK_ISLAND_PROGRESS_TRACK = true
 

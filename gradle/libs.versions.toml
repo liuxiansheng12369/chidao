@@ -20,7 +20,7 @@ miuixUI = "0.9.3"
 
 # COUI-Kit（ColorOS 17 凝光视效组件库，上游 Maven Central 坐标）
 # 升级只改这一行：https://central.sonatype.com/artifact/io.github.itoseo/coui
-coui = "0.0.1-alpha17"
+coui = "0.0.1-alpha24"
 
 # Serialization
 kotlinxSerializationJson = "1.11.0"

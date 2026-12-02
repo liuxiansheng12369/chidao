@@ -56,6 +56,8 @@ class LyriconApp : Application() {
                 xposedService = service
                 // 服务可用后：先按上游做法把本地全量灌回 remote（状态栏读的就是它），
                 // 再用 remote 回填本地，保证"文件里存的就是 SystemUI 实际生效值"。
+                // 2026-12-01：先把主设置里的旧值迁到状态栏独立文件（缺键才写），再全量灌 remote
+                runCatching { StatusBarPrefs.migrateFromMasterOnce(this@LyriconApp) }
                 runCatching { MasterPrefs.syncAllToRemote(this@LyriconApp) }
                 runCatching { StatusBarPrefs.syncAllToRemote(this@LyriconApp) }
                 runCatching { MasterPrefs.syncFromRemote(this@LyriconApp) }

@@ -863,9 +863,10 @@ private var lastIslandContainersSignature: String? = null
     /** 状态栏"下一句预览"判定：开关开 + 非文本模式 + lyricon/lyricinfo 源 + 无翻译（翻译优先） */
     private fun statusBarNextPreview(): Boolean {
         val p = prefs ?: return false
+        // 2026-12-01：改读状态栏自己的键，超级岛的开合不再影响这边
         if (!p.getBoolean(
-                RootConstants.KEY_HOOK_NEXT_LYRIC_LINE,
-                RootConstants.DEFAULT_HOOK_NEXT_LYRIC_LINE
+                RootConstants.KEY_HOOK_STATUS_BAR_LYRIC_NEXT_LYRIC_LINE,
+                RootConstants.DEFAULT_HOOK_STATUS_BAR_LYRIC_NEXT_LYRIC_LINE
             )
         ) return false
         if (LyriconDataBridge.isTextMode) return false
@@ -898,9 +899,10 @@ private var lastIslandContainersSignature: String? = null
             displayTranslation = !transDisabled,
             displayRoma = !transDisabled && !effectiveTransOnly,
             simulateUntimedWord = p?.getBoolean(
-                rc.KEY_HOOK_SIMULATE_UNTIMED_WORD,
-                rc.DEFAULT_HOOK_SIMULATE_UNTIMED_WORD
-            ) ?: rc.DEFAULT_HOOK_SIMULATE_UNTIMED_WORD
+                // 2026-12-01：独立键，不再跟超级岛的模拟逐字联动
+                rc.KEY_HOOK_STATUS_BAR_LYRIC_SIMULATE_UNTIMED_WORD,
+                rc.DEFAULT_HOOK_STATUS_BAR_LYRIC_SIMULATE_UNTIMED_WORD
+            ) ?: rc.DEFAULT_HOOK_STATUS_BAR_LYRIC_SIMULATE_UNTIMED_WORD
         )
         // 3.0.620：状态栏显示副行（中文翻译），不再 GONE
         view.secondary.visibility = android.view.View.VISIBLE
@@ -2339,21 +2341,10 @@ private var lastIslandContainersSignature: String? = null
                 "hasBold=${p?.contains(rc.KEY_HOOK_STATUS_BAR_LYRIC_BOLD)} " +
                 "hasWeight=${p?.contains(rc.KEY_HOOK_STATUS_BAR_LYRIC_FONT_WEIGHT)}"
         )
-        // ============ 颜色模式：彩虹（默认开）> 封面取色 > 固定色 ============
-        // 对齐超级岛 LyricStyleHelper 的优先级与配色（RAINBOW_COLORS / 封面调色板）
-        // 用户自定义过文字颜色（非默认白）时，固定色优先于彩虹/封面取色，让所选颜色即时生效
-        // 3.0.1116：状态栏颜色跟随主设置（与超级岛同一份颜色语义），不再自成一套默认白。
-        //   主设置里有颜色样式（彩虹/封面/固定）→ 按它来；主设置没有该键时才用状态栏自己的开关。
-        val master = masterPrefs
-        val masterStyle = master?.let { LyricTextColorStylePolicy.read(it) }
-        val masterRainbow = masterStyle != null && LyricTextColorStylePolicy.usesRainbow(masterStyle)
-        val masterCover = masterStyle != null && LyricTextColorStylePolicy.usesCoverColor(masterStyle)
-        val masterFixed = master?.takeIf {
-            it.contains(RootConstants.KEY_HOOK_TEXT_COLOR)
-        }?.getInt(RootConstants.KEY_HOOK_TEXT_COLOR, android.graphics.Color.WHITE)
-
-        val fixedCustomized = if (masterFixed != null) true
-        else textColor != rc.DEFAULT_HOOK_STATUS_BAR_LYRIC_TEXT_COLOR
+        // ============ 颜色模式：封面取色 > 彩虹 > 固定色（全部按状态栏自己的开关） ============
+        // 2026-12-01：与超级岛主设置彻底断开。彩虹 16 色表、封面取色算法这套"颜色库"仍共用，
+        // 但"用哪种模式、固定色取哪个值"只由状态栏页自己的键决定，改超级岛不再带动这边。
+        val fixedCustomized = textColor != rc.DEFAULT_HOOK_STATUS_BAR_LYRIC_TEXT_COLOR
         // 状态栏颜色独立（2026-11-12）：状态栏页的「封面取色」一旦打开就生效，
         // 不再被主设置的颜色样式（默认 4=彩虹）或主设置里残留的 key_hook_text_color 否死。
         // 之前 coverColorEnabled 里有 !rainbowEnabled，而 masterRainbow 恒为 true（默认值就是彩虹），
@@ -2373,7 +2364,7 @@ private var lastIslandContainersSignature: String? = null
         // 彩虹的"本来意愿"：不受封面开关压制，封面拿不到主色时用它回落
         val rainbowDesired = when {
             sbRainbowExplicitOff -> false
-            else -> masterRainbow || (!fixedCustomized && !masterCover && sbRainbowOn)
+            else -> !fixedCustomized && sbRainbowOn
         }
         val coverColorEnabled = sbCoverOn
         val rainbowEnabled = !coverColorEnabled && rainbowDesired
@@ -2447,16 +2438,16 @@ private var lastIslandContainersSignature: String? = null
                     }.toIntArray()
                     hlColors = RAINBOW_COLORS.copyOf()
                 } else {
-                    // 封面未就绪且彩虹也没开：先用固定色（主设置的自定义色优先），低频策略自提取就绪后刷新
-                    val fb = masterFixed ?: textColor
+                    // 封面未就绪且彩虹也没开：先用状态栏自己的固定色，低频策略自提取就绪后刷新
+                    val fb = textColor
                     primaryColors = intArrayOf(fb)
                     bgColors = intArrayOf(darkenHsl(fb, 0.35f))
                     hlColors = intArrayOf(fb)
                 }
             }
             else -> {
-                // 固定色：未唱背景=主色半透明，高亮=主色（主设置的自定义色优先）
-                val fixedColor = masterFixed ?: textColor
+                // 固定色：未唱背景=主色半透明，高亮=主色（只认状态栏自己的颜色）
+                val fixedColor = textColor
                 primaryColors = intArrayOf(fixedColor)
                 bgColors = intArrayOf(fadeAlpha(fixedColor, 128))
                 hlColors = intArrayOf(fixedColor)
@@ -2464,6 +2455,15 @@ private var lastIslandContainersSignature: String? = null
         }
         }
         val textSize = (textSizeSp * density).coerceAtLeast(8f)
+        // 诊断：改「文字大小比例」无反应时看这条，确认比例值是否读进来、算出多少 sp
+        val secondaryRatioPct = p?.getInt(
+            rc.KEY_HOOK_STATUS_BAR_LYRIC_TEXT_SIZE_RATIO_PCT,
+            rc.DEFAULT_HOOK_STATUS_BAR_LYRIC_TEXT_SIZE_RATIO_PCT
+        ) ?: rc.DEFAULT_HOOK_STATUS_BAR_LYRIC_TEXT_SIZE_RATIO_PCT
+        HookLogger.i(
+            TAG,
+            "状态栏副行字号: 主行=${textSizeSp}sp 比例=${secondaryRatioPct}% → 副行=${textSizeSp * secondaryRatioPct / 100f}sp"
+        )
         // 状态栏自己的持续动画效果（0=静态；编号与超级岛共用的 LyricEffectRenderer 一致）
         val lyricEffect = prefs?.getInt(
             RootConstants.KEY_HOOK_STATUS_BAR_LYRIC_EFFECT,
@@ -2490,7 +2490,8 @@ private var lastIslandContainersSignature: String? = null
             ),
             secondary = TextLook(
                 colors = intArrayOf(0xFFCCCCCC.toInt()),
-                size = (12f * density).coerceAtLeast(7f),
+                // 副行字号 = 主字号 × 状态栏自己的比例（默认 92%，与原来写死 12sp 的观感一致）
+                size = (textSizeSp * secondaryRatioPct / 100f * density).coerceAtLeast(7f),
                 // 3.0.959：副行（翻译/下一句预览）也套用同一粗体字体，避免副行回到默认细体
                 typeface = sbTypeface,
                 fontVariationSettings = sbFontVariation,
@@ -2704,16 +2705,8 @@ private var lastIslandContainersSignature: String? = null
         val view = lyricView ?: return
         val rc = RootConstants
         val p = prefs ?: return
-        // 颜色模式与 buildStatusBarStyle 保持同一套优先级（主设置优先）
-        val master = masterPrefs
-        val masterStyle = master?.let { LyricTextColorStylePolicy.read(it) }
-        val masterRainbow = masterStyle != null && LyricTextColorStylePolicy.usesRainbow(masterStyle)
-        val masterCover = masterStyle != null && LyricTextColorStylePolicy.usesCoverColor(masterStyle)
-        val masterFixed = master?.takeIf {
-            it.contains(rc.KEY_HOOK_TEXT_COLOR)
-        }?.getInt(rc.KEY_HOOK_TEXT_COLOR, android.graphics.Color.WHITE)
-        val fixedCustomized = if (masterFixed != null) true
-        else p.getInt(
+        // 颜色模式与 buildStatusBarStyle 保持同一套判定（2026-12-01 起全用状态栏自己的键）
+        val fixedCustomized = p.getInt(
             rc.KEY_HOOK_STATUS_BAR_LYRIC_TEXT_COLOR,
             rc.DEFAULT_HOOK_STATUS_BAR_LYRIC_TEXT_COLOR
         ) != rc.DEFAULT_HOOK_STATUS_BAR_LYRIC_TEXT_COLOR
@@ -2732,11 +2725,11 @@ private var lastIslandContainersSignature: String? = null
         val coverColorEnabled = sbCoverOn
         val rainbowEnabled = !coverColorEnabled && when {
             p.contains(rc.KEY_HOOK_STATUS_BAR_LYRIC_RAINBOW_ENABLED) && !sbRainbowOn -> false
-            else -> masterRainbow || (!fixedCustomized && !masterCover && sbRainbowOn)
+            else -> !fixedCustomized && sbRainbowOn
         }
         val session = CoverColorHelper.currentSession()
-        // 固定色也取主设置优先，签名才会跟着主设置改色一起变
-        val fixed = masterFixed ?: p.getInt(
+        // 固定色只认状态栏自己的键
+        val fixed = p.getInt(
             rc.KEY_HOOK_STATUS_BAR_LYRIC_TEXT_COLOR,
             rc.DEFAULT_HOOK_STATUS_BAR_LYRIC_TEXT_COLOR
         )

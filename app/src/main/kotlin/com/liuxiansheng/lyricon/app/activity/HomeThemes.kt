@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -189,6 +190,15 @@ private const val KEY_PLAY_PAUSE = 85
 private const val KEY_NEXT = 87
 
 // ===== 入口 =====
+
+/**
+ * 首页各套主题皮肤共用的「锁屏与息屏」入口。
+ * 七套主题布局都是位置参数签名，逐个加回调会牵一发动全身，这里用一个共享跳板：
+ * MainActivity 在组合时把 page 跳转塞进来，各皮肤点卡片时调用它。
+ */
+object AodEntryNav {
+    var open: () -> Unit = {}
+}
 
 @Composable
 internal fun ThemedHome(
@@ -1415,12 +1425,17 @@ private fun LyricHome(
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PanelAction("岛设置", "歌词 / 材质", skin, Modifier.weight(1f), onOpenSuperIsland)
-                    PanelAction("听歌记录", "历史 / 海报", skin, Modifier.weight(1f), onOpenRecords)
+                    PanelAction("锁屏与息屏", "AOD 歌词", skin, Modifier.weight(1f), AodEntryNav.open)
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PanelAction("听歌记录", "历史 / 海报", skin, Modifier.weight(1f), onOpenRecords)
                     PanelAction("歌词源商店", "装源 / 更新源", skin, Modifier.weight(1f), onOpenStore)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PanelAction("更多", "歌词源 / 关于", skin, Modifier.weight(1f), onOpenAdvanced)
+                    Spacer(Modifier.weight(1f))
                 }
 
                 Spacer(Modifier.height(16.dp))
@@ -1481,6 +1496,7 @@ private fun ThemedQuickGrid(
     val items = listOf(
         Triple("歌词打轴", "没歌词自己敲时间", onOpenAxis),
         Triple("超级岛设置", "歌词 / 布局 / 材质", onOpenSuperIsland),
+        Triple("锁屏与息屏", "AOD 歌词", AodEntryNav.open),
         Triple("状态栏歌词", "独立样式与动画", onOpenStatusBarLyric),
         Triple("歌词源", "扫描 / 白名单", onOpenLyricSource),
         Triple("歌词源商店", "装源 / 更新源", onOpenStore),
@@ -1546,6 +1562,7 @@ private fun ThemedQuickRows(
     val items = listOf(
         Triple("歌词打轴", "没歌词自己敲时间", onOpenAxis),
         Triple("超级岛设置", "歌词 / 布局 / 材质 / 避让", onOpenSuperIsland),
+        Triple("锁屏与息屏", "AOD 歌词 / 样式", AodEntryNav.open),
         Triple("状态栏歌词", "独立样式 / 动画 / 图标", onOpenStatusBarLyric),
         Triple("歌词源", "扫描 / 白名单 / 优先级", onOpenLyricSource),
         Triple("歌词源商店", "下载 / 校验 / 更新", onOpenStore),
@@ -1672,7 +1689,8 @@ private fun BoardHome(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 18.dp)
+            .verticalScroll(rememberScrollState()),
     ) {
         // ---- 品牌行：白底 logo + 词岛 + 重启状态栏 ----
         Row(
@@ -1910,6 +1928,7 @@ private fun BoardHome(
                 val tiles = listOf(
                     Triple("歌词打轴", 0, onOpenAxis),
                     Triple("超级岛设置", 1, onOpenSuperIsland),
+                    Triple("锁屏与息屏", 7, AodEntryNav.open),
                     Triple("状态栏歌词", 2, onOpenStatusBarLyric),
                     Triple("歌词源", 3, onOpenLyricSource),
                     Triple("歌词源商店", 6, onOpenStore),
@@ -1985,7 +2004,7 @@ private fun BoardHome(
 
         // ---- 卡4 听歌记录：折叠=一行入口，展开=今日首数 + 累计时长 + 最近三首 ----
         Box(
-            modifier = (if (recordsExpanded) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth())
+            modifier = Modifier.fillMaxWidth()
                 .then(
                     if (CouiUiState.enabled.value) {
                         Modifier.couiCard(
@@ -2004,7 +2023,7 @@ private fun BoardHome(
                 )
                 .padding(horizontal = 16.dp, vertical = 13.dp),
         ) {
-            Column(modifier = if (recordsExpanded) Modifier.fillMaxSize() else Modifier) {
+            Column(modifier = Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         modifier = Modifier
@@ -2138,7 +2157,7 @@ private fun BoardHome(
                         )
                         Column(
                             modifier = Modifier
-                                .weight(1f)
+                                .heightIn(max = 260.dp)
                                 .verticalScroll(rememberScrollState())
                         ) {
                             live.records.take(3).forEachIndexed { index, record ->
@@ -2265,7 +2284,8 @@ private fun BoardCouiHome(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = 18.dp)
+                .verticalScroll(rememberScrollState()),
         ) {
             // ---- 品牌行 ----
             Row(
@@ -2462,6 +2482,7 @@ private fun BoardCouiHome(
                     val tiles = listOf(
                         Triple("歌词打轴", 0, onOpenAxis),
                         Triple("超级岛设置", 1, onOpenSuperIsland),
+                        Triple("锁屏与息屏", 7, AodEntryNav.open),
                         Triple("状态栏歌词", 2, onOpenStatusBarLyric),
                         Triple("歌词源", 3, onOpenLyricSource),
                         Triple("歌词源商店", 6, onOpenStore),
@@ -2533,12 +2554,12 @@ private fun BoardCouiHome(
 
             // ---- 卡4 听歌记录 ----
             Box(
-                modifier = (if (recordsExpanded) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth())
+                modifier = Modifier.fillMaxWidth()
                     .couiCard(dark, 24.dp, base = cs.cardBg, glowTint = cs.accent)
                     .couiEdgeGlow(dark, 24.dp, lineAlpha = if (dark) 0.58f else 0.55f, innerGlowAlpha = if (dark) 0.18f else 0.22f)
                     .padding(horizontal = 16.dp, vertical = 13.dp),
             ) {
-                Column(modifier = if (recordsExpanded) Modifier.fillMaxSize() else Modifier) {
+                Column(modifier = Modifier) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(
                             modifier = Modifier
@@ -2671,7 +2692,7 @@ private fun BoardCouiHome(
                             )
                             Column(
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .heightIn(max = 260.dp)
                                     .verticalScroll(rememberScrollState())
                             ) {
                                 live.records.take(3).forEachIndexed { index, record ->
@@ -3163,6 +3184,17 @@ private fun BoardTileIcon(kind: Int, skin: HomeSkin) {
                 drawLine(c, Offset(w * 0.26f, h * 0.38f), Offset(w * 0.5f, h * 0.62f), 2.9f, StrokeCap.Round)
                 drawLine(c, Offset(w * 0.74f, h * 0.38f), Offset(w * 0.5f, h * 0.62f), 2.9f, StrokeCap.Round)
                 drawLine(c, Offset(w * 0.18f, h * 0.84f), Offset(w * 0.82f, h * 0.84f), 2.9f, StrokeCap.Round)
+            }
+            // AOD / 息屏：圆角屏幕 + 底部小圆点
+            7 -> {
+                drawRoundRect(
+                    color = c.copy(alpha = 0.80f),
+                    topLeft = Offset(w * 0.10f, h * 0.10f),
+                    size = Size(w * 0.80f, h * 0.60f),
+                    cornerRadius = CornerRadius(h * 0.10f),
+                    style = thin,
+                )
+                drawCircle(c, radius = w * 0.09f, center = Offset(w * 0.5f, h * 0.85f))
             }
             // 更多：三点
             else -> {

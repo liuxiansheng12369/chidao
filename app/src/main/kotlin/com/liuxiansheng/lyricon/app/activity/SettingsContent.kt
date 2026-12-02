@@ -156,31 +156,7 @@ private data class ContentCategory(val title: String, val items: List<Pair<Strin
 fun BasicSettingsSection(context: Context, reorder: SectionReorder? = null) {
     SectionTitle("基础设置", canReorder = reorder?.canReorder == true, onMoveUp = reorder?.onMoveUp, onMoveDown = reorder?.onMoveDown, onMoveTop = reorder?.onMoveTop, onMoveBottom = reorder?.onMoveBottom)
     SectionCard {
-        // 息屏歌词（AOD）：词岛自己的歌词层画在 com.miui.aod 的自定义 AOD 面板上，默认关，用户自己开
-        var aodLyricEnabled by remember {
-            mutableStateOf(MasterPrefs.getBoolean(context, "key_hook_enable_aod_lyric", false))
-        }
-        if (CouiUiState.enabled.value) {
-            CouiSwitchRow(
-                title = "息屏歌词",
-                summary = "熄屏显示时在 AOD 面板上显示当前歌词（首次需在 LSPosed 里勾选 com.miui.aod）",
-                checked = aodLyricEnabled,
-                onCheckedChange = { v ->
-                    aodLyricEnabled = v
-                    MasterPrefs.setBoolean(context, "key_hook_enable_aod_lyric", v)
-                },
-            )
-        } else {
-            SettingSwitchRow(
-                checked = aodLyricEnabled,
-                onCheckedChange = { v ->
-                    aodLyricEnabled = v
-                    MasterPrefs.setBoolean(context, "key_hook_enable_aod_lyric", v)
-                },
-                title = "息屏歌词",
-                summary = "熄屏显示时在 AOD 面板上显示当前歌词（首次需在 LSPosed 里勾选 com.miui.aod）"
-            )
-        }
+        // 息屏歌词（AOD）已挪到独立分组「锁屏与息屏」，见 AodSettings.kt
 
         // 3.0.773：删除"灵动岛"开关（xposed 端未读取该键，纯摆设，用户确认无用）
 

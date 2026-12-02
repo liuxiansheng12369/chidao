@@ -1,5 +1,9 @@
-﻿# Lyricon v3 测试版打包脚本
-# 版本号由根 build.gradle.kts 的 bumpVersion 在构建时自动 +1，本脚本不手动改版本号
+﻿# Lyricon v3 测试版打包脚本（与 tools\build-quick.ps1 同一套流程）
+# 流程：清空 build\all-apks\debug（旧包先搬归档）→ 编译 :lyricon:assembleStandardDebug
+#       → 产物搬进 D:\Android\词岛APK归档 → 删掉 build\distributions 里的 zip
+# 版本号由根 build.gradle.kts 在构建成功后自动 +1，本脚本不手动改
+# 用法: powershell -ExecutionPolicy Bypass -File build_debug.ps1
+
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 Set-Location $root
@@ -8,37 +12,81 @@ $env:JAVA_HOME = if (Test-Path 'D:\Android\Android Studio\jbr') { 'D:\Android\An
 $env:ANDROID_HOME = 'D:\Android\Sdk'
 $env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:PATH"
 
+$ArchiveDir = 'D:\Android\词岛APK归档'
+$apkDir = Join-Path $root 'build\all-apks\debug'
+$zipDir = Join-Path $root 'build\distributions'
+New-Item -ItemType Directory -Path $ArchiveDir -Force | Out-Null
+
+# 彻底删除（不进回收站）
+function Remove-Hard {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        [System.IO.Directory]::Delete($Path, $true)
+    } else {
+        [System.IO.File]::Delete($Path)
+    }
+}
+
+# 把目录里的 APK 搬到归档（同名覆盖，只留最新一份）
+function Move-ApksToArchive {
+    param([string]$From, [string]$To)
+    if (-not (Test-Path -LiteralPath $From)) { return }
+    foreach ($f in @(Get-ChildItem -LiteralPath $From -Filter *.apk -ErrorAction SilentlyContinue)) {
+        $dst = Join-Path $To $f.Name
+        if (Test-Path -LiteralPath $dst) { Remove-Hard $dst }
+        Move-Item -LiteralPath $f.FullName -Destination $dst -Force
+    }
+}
+
+# 删掉 distributions 里的 zip（只是版本号提交的中转，每次编译都会重新生成）
+function Clear-ZipArtifacts {
+    param([string]$Dir)
+    if (Test-Path -LiteralPath $Dir) {
+        Get-ChildItem -LiteralPath $Dir -Filter *.zip -ErrorAction SilentlyContinue | ForEach-Object {
+            Remove-Hard $_.FullName
+        }
+    }
+}
+
+# 0. 清掉昨天及更早的临时产物（日志、截图）
+$cleanTemp = Join-Path $root 'tools\clean-temp.ps1'
+if (Test-Path -LiteralPath $cleanTemp) { & $cleanTemp }
+
+# 1. 编译前清空
+Move-ApksToArchive -From $apkDir -To $ArchiveDir
+
+# 2. 编译
 Write-Host "开始编译测试版（:lyricon:assembleStandardDebug）..." -ForegroundColor Cyan
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
 & .\gradlew.bat :lyricon:assembleStandardDebug
 if ($LASTEXITCODE -ne 0) { Write-Error "编译失败"; exit 1 }
+$sw.Stop()
 
-# 构建完成后从产物 APK 文件名读取版本号（appVersionName 只是本次构建的内存值，不落盘）
-$apkDir = Join-Path $root "build\all-apks\debug"
-$versionName = $null
-if (Test-Path -LiteralPath $apkDir) {
-    $latest = Get-ChildItem -LiteralPath $apkDir -Filter "*.apk" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if ($latest -and $latest.Name -match '词岛-([\d.]+)-debug') { $versionName = $Matches[1] }
+# 3. 本次产物（实际文件名是 词岛-<版本>-debug.apk）
+$made = @(Get-ChildItem -LiteralPath $apkDir -Filter *.apk -ErrorAction SilentlyContinue)
+if ($made.Count -eq 0) { Write-Error "找不到 APK"; exit 1 }
+$apk = $made | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$versionName = if ($apk.Name -match '词岛-([\d.]+)-debug') { $Matches[1] } else { '未知' }
+
+# 4. 搬归档 + 清 zip
+Move-ApksToArchive -From $apkDir -To $ArchiveDir
+Clear-ZipArtifacts -Dir $zipDir
+
+# 5. 归档目录只保留最近 10 个包，更旧的删掉
+$archiveList = @(Get-ChildItem -LiteralPath $ArchiveDir -Filter *.apk -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+if ($archiveList.Count -gt 10) {
+    $archiveList | Select-Object -Skip 10 | ForEach-Object { Remove-Hard $_.FullName }
+    Write-Host ("归档清理：保留最近 10 个，删除 {0} 个" -f ($archiveList.Count - 10)) -ForegroundColor DarkGray
 }
-if (-not $versionName) { Write-Error "找不到版本号"; exit 1 }
 
-# 从 strings.xml 读取应用名称
-$stringsFile = Join-Path $root "app\src\main\res\values\strings.xml"
-$stringsContent = Get-Content $stringsFile -Raw -Encoding UTF8
-if ($stringsContent -match '<string name="app_name">([^<]+)</string>') {
-    $appName = $Matches[1]
-} else {
-    Write-Error "找不到应用名称"; exit 1
-}
-
-$apk = Get-ChildItem (Join-Path $root "build\all-apks\debug") -Filter "词岛-*-debug-arm64-v8a.apk" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $apk) { Write-Error "找不到 APK"; exit 1 }
-$outPath = Join-Path $apk.DirectoryName "$appName-$versionName-测试版.apk"
-Copy-Item $apk.FullName $outPath -Force
-
+$finalPath = Join-Path $ArchiveDir $apk.Name
 Write-Host ""
-Write-Host "完成: $outPath" -ForegroundColor Green
-explorer (Split-Path $outPath)
-Write-Host "大小: $([math]::Round($apk.Length/1MB,1)) MB" -ForegroundColor Green
+Write-Host ("编译完成，耗时 {0} 秒" -f [math]::Round($sw.Elapsed.TotalSeconds, 0)) -ForegroundColor Green
+Write-Host ("版本: {0}  （code 见构建输出 commitVersionTest 一行）" -f $versionName) -ForegroundColor Green
+Write-Host ("产物: {0}" -f $finalPath) -ForegroundColor Green
+Write-Host ("大小: {0} MB" -f [math]::Round($apk.Length / 1MB, 2)) -ForegroundColor Green
+Write-Host ("all-apks 剩余: {0} 个（已清空）" -f (Get-ChildItem -LiteralPath $apkDir -File -ErrorAction SilentlyContinue).Count) -ForegroundColor DarkGray
 
 $install = Read-Host "是否安装到手机？(是/否)"
-if ($install -eq "是") { & adb install -r $outPath }
+if ($install -eq "是") { & adb install -r $finalPath }

@@ -783,11 +783,11 @@ internal class LyricLineView(context: Context) : View(context) {
         /** 不透明白。 */
         const val DEFAULT_WHITE = 0xFFFFFFFF.toInt()
 
-        /** 有逐字上跳时的重绘间隔：30fps。 */
-        const val FAST_FRAME_MS = 33L
+        /** 有逐字上跳时的重绘间隔：60fps（2026-12-01 由 33ms/30fps 提到 16ms）。 */
+        const val FAST_FRAME_MS = 16L
 
-        /** 无上跳时的重绘间隔：20fps。 */
-        const val SLOW_FRAME_MS = 50L
+        /** 无上跳时的重绘间隔：同样 60fps，保证状态栏与超级岛帧率一致。 */
+        const val SLOW_FRAME_MS = 16L
 
         /** 测量时给字形留的纵向余量。 */
         const val CONTENT_PADDING = 4f

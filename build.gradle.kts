@@ -20,9 +20,9 @@ val releaseNameRe = """extra\["appReleaseVersionName"\] = "(\d+)\.(\d+)\.(\d+)""
 val testPatchRe = """extra\["appTestPatch"\] = (\d+)""".toRegex()
 
 // ↓ 下面是版本号存档（打包脚本自己改写它们），不是本次构建生效值，别手改
-extra["appVersionCode"] = 2938
-extra["appReleaseVersionName"] = "2.7.0"
-extra["appTestPatch"] = 10
+extra["appVersionCode"] = 3015
+extra["appReleaseVersionName"] = "3.0.0"
+extra["appTestPatch"] = 12
 
 fun writeVersionToFile(code: Int, release: String, testPatch: Int) {
     var t = selfVersionFile.readText()
@@ -213,4 +213,5 @@ tasks.register("commitVersionRelease") {
 
 // 版本号提交统一走上面的 zip → commit 链路，这里不再给每个 assemble 任务挂 finalizedBy，
 // 否则编译失败/后续任务失败时也会误提交版本号。
+
 

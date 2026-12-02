@@ -156,7 +156,7 @@ private fun MainNav() {
         com.liuxiansheng.lyricon.app.coui.CouiSkinPref.isEnabled(context)
 
     // 记住上次停留的二级页：重开 App 直接回到原页面，不再每次都掉回首页
-    val knownPages = setOf("home", "superIsland", "statusBarLyric", "lyricSource", "store", "about", "advanced", "records", "sponsors")
+    val knownPages = setOf("home", "superIsland", "aodLyric", "statusBarLyric", "lyricSource", "store", "about", "advanced", "records", "sponsors")
     var page by remember {
         mutableStateOf(
             (pref.getString("pref_last_page", "home") ?: "home").let { if (it in knownPages) it else "home" }
@@ -169,6 +169,8 @@ private fun MainNav() {
     BackHandler(enabled = page != "home") {
         page = "home"
     }
+    // 各套主题皮肤的「锁屏与息屏」入口共用一个跳板
+    SideEffect { AodEntryNav.open = { page = "aodLyric" } }
 
     var themeMode by remember { mutableStateOf(pref.getInt("pref_advanced_theme_mode", 0)) }
 
@@ -214,6 +216,7 @@ private fun MainNav() {
             when (page) {
                 "axis" -> AxisHomeScreen(onBack = { page = "home" })
                 "superIsland" -> SettingsScreen()
+                "aodLyric" -> AodLyricSettingsScreen(onBack = { page = "home" })
                 "statusBarLyric" -> StatusBarLyricSettingsScreen()
                 "lyricSource" -> LyricSourceScreen(
                     onBack = { page = "home" },
@@ -236,6 +239,7 @@ private fun MainNav() {
                 else -> HomeScreen(
                     onOpenAxis = { page = "axis" },
                     onOpenSuperIsland = { page = "superIsland" },
+                    onOpenAodLyric = { page = "aodLyric" },
                     onOpenStatusBarLyric = { page = "statusBarLyric" },
                     onOpenLyricSource = { page = "lyricSource" },
                     onOpenStore = { page = "store" },
@@ -422,6 +426,7 @@ private fun getSystemBuildVersion(): String {
 private fun HomeScreen(
     onOpenAxis: () -> Unit,
     onOpenSuperIsland: () -> Unit,
+    onOpenAodLyric: () -> Unit,
     onOpenStatusBarLyric: () -> Unit,
     onOpenLyricSource: () -> Unit,
     onOpenStore: () -> Unit,
@@ -656,6 +661,7 @@ private fun HomeScreen(
                                 context = context,
                                 onOpenAxis = onOpenAxis,
                                 onOpenSuperIsland = onOpenSuperIsland,
+                                onOpenAodLyric = onOpenAodLyric,
                                 onOpenStatusBarLyric = onOpenStatusBarLyric,
                                 onOpenLyricSource = onOpenLyricSource,
                                 onOpenStore = onOpenStore,
@@ -874,6 +880,7 @@ private fun HomeQuickActions(
     context: android.content.Context,
     onOpenAxis: () -> Unit,
     onOpenSuperIsland: () -> Unit,
+    onOpenAodLyric: () -> Unit,
     onOpenStatusBarLyric: () -> Unit,
     onOpenLyricSource: () -> Unit,
     onOpenStore: () -> Unit,
@@ -882,7 +889,7 @@ private fun HomeQuickActions(
 ) {
     // 第一行：超级岛设置 + 状态栏歌词——都是 MainActivity 内部二级页（不启动独立 Activity，
     // 独立 Activity 会让 SystemUI 感知"新窗口"并触发大岛重渲染 → 大岛/通知栏透明）
-    val quickIds = listOf("axis", "super", "status", "source", "store", "more")
+    val quickIds = listOf("axis", "super", "aod", "status", "source", "store", "more")
     var quickOrder by remember {
         // 老用户手里存的顺序没有"歌词源商店"这一项，读出来后按默认位置补进去，
         // 否则新入口永远不出现（排序结果仍然保留，不重置用户拖过的顺序）
@@ -1026,6 +1033,14 @@ private fun HomeQuickActions(
                                 badgeColor = Color(0xFF3F51B5),
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = onOpenStatusBarLyric,
+                            )
+                            "aod" -> StatsCard(
+                                title = "锁屏与息屏",
+                                value = "AOD 歌词",
+                                badge = "屏",
+                                badgeColor = Color(0xFF8E44AD),
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = onOpenAodLyric,
                             )
                             "source" -> StatsCard(
                                 title = "歌词源",

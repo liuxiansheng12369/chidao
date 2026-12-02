@@ -126,6 +126,18 @@ configure<ApplicationExtension> {
     }
 }
 
+// 产物统一命名为「词岛+版本号」，别再出现 lyricon-standard-xxx-debug 这种名字
+androidComponents {
+    onVariants { variant ->
+        val vn = rootProject.extra["appVersionName"] as String
+        variant.outputs.forEach { output ->
+            (output as? com.android.build.api.variant.impl.VariantOutputImpl)
+                ?.outputFileName
+                ?.set("词岛-$vn.apk")
+        }
+    }
+}
+
 dependencies {
     implementation(project(":app"))
     implementation(project(":xposed"))

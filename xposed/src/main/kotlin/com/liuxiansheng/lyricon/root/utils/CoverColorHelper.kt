@@ -120,7 +120,12 @@ object CoverColorHelper {
 
     private data class CacheEntry(
         val artworkFingerprint: ArtworkFingerprint,
-        val colors: Pair<IntArray, IntArray>
+        val colors: Pair<IntArray, IntArray>,
+        /**
+         * 黑底适配色板（取色库的 onBlackBackground，按 WCAG 对比度≥3 提亮过。
+         * 对齐上游 HyperLyric：深色底上的歌词走这一套，不用原始代表色。
+         */
+        val blackColors: IntArray
     )
 
     internal data class ColorCacheKey(
@@ -461,6 +466,11 @@ object CoverColorHelper {
             rawColors,                    // 主色 = 图片原始代表色（亮色保持亮，渐变保留多色）
             IntArray(rawColors.size) { i -> darken(rawColors[i], DARKEN_FACTOR) }  // 背景 = 各主色暗化
         )
+        // 对齐上游 HyperLyric（CoverColorHelper.extractPalette → onBlackBackground）：
+        // 另存一份黑底适配色板，深色底上的歌词字色用它，不再直接铺原始代表色。
+        val blackColors = palette.onBlackBackground.toIntArray().let {
+            if (it.isEmpty()) rawColors.copyOf() else it
+        }
         val colors = synchronized(this) {
             if (!isCurrentArtworkLocked(request)) return@synchronized null
             val latest = keyedCache[request.colorSession.cacheKey]
@@ -470,7 +480,8 @@ object CoverColorHelper {
                 extractedColors.also {
                     keyedCache[request.colorSession.cacheKey] = CacheEntry(
                         request.fingerprint,
-                        it
+                        it,
+                        blackColors
                     )
                     trimCache()
                 }
@@ -510,6 +521,32 @@ object CoverColorHelper {
             }
             ?.colors
             ?.forGradient(useGradient)
+    }
+
+    /**
+     * 黑底适配色板（上游 HyperLyric 同源 onBlackBackground），供深色底歌词字色使用。
+     * useGradient=false 时只回一个首色，和 [getCachedColors] 的裁剪规则一致。
+     */
+    @Synchronized
+    fun getCachedBlackColors(
+        useGradient: Boolean,
+        session: ColorSession
+    ): IntArray? {
+        if (!isCurrentSessionLocked(session)) return null
+        val palette = keyedCache[session.cacheKey]?.blackColors ?: return null
+        return if (useGradient) palette.copyOf() else palette.take(1).toIntArray()
+    }
+
+    @Synchronized
+    fun getCachedBlackColors(
+        useGradient: Boolean,
+        request: ArtworkRequest
+    ): IntArray? {
+        if (!isCurrentArtworkLocked(request)) return null
+        val palette = keyedCache[request.colorSession.cacheKey]
+            ?.takeIf { it.artworkFingerprint.isSimilarTo(request.fingerprint) }
+            ?.blackColors ?: return null
+        return if (useGradient) palette.copyOf() else palette.take(1).toIntArray()
     }
 
     @Synchronized

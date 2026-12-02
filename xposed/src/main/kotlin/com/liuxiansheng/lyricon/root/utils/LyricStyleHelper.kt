@@ -36,6 +36,42 @@ object LyricStyleHelper {
         )
     }
 
+    /**
+     * 封面渐变的两端色：占优色 + 与它色差最大的代表色。
+     * 中间由 LinearGradient 自己插值，所以只给两个端点，行内没有任何硬拐点。
+     * 色板里只有一个色、或两色太接近（差不出过渡）时，终点改用同色相提亮版。
+     */
+    private fun gradientEnds(colors: IntArray): IntArray {
+        val first = colors.first()
+        var second = first
+        var maxDistance = -1
+        for (i in 1 until colors.size) {
+            val distance = rgbDistance(first, colors[i])
+            if (distance > maxDistance) {
+                maxDistance = distance
+                second = colors[i]
+            }
+        }
+        if (maxDistance < MIN_GRADIENT_DISTANCE) second = scaleRgb(first, 1.45f)
+        return intArrayOf(first, second)
+    }
+
+    /** 感知加权的 RGB 距离（人眼对绿最敏感、蓝最不敏感），够用来挑"差得最开"的那一色。 */
+    private fun rgbDistance(a: Int, b: Int): Int {
+        val dr = kotlin.math.abs(android.graphics.Color.red(a) - android.graphics.Color.red(b))
+        val dg = kotlin.math.abs(android.graphics.Color.green(a) - android.graphics.Color.green(b))
+        val db = kotlin.math.abs(android.graphics.Color.blue(a) - android.graphics.Color.blue(b))
+        return ((dr * 0.3f) + (dg * 0.59f) + (db * 0.11f)).toInt()
+    }
+
+    /** 同色相整体提亮/压暗，各通道等比缩放，色相不跑。 */
+    private fun scaleRgb(color: Int, factor: Float): Int = android.graphics.Color.argb(
+        android.graphics.Color.alpha(color),
+        (android.graphics.Color.red(color) * factor).toInt().coerceIn(0, 255),
+        (android.graphics.Color.green(color) * factor).toInt().coerceIn(0, 255),
+        (android.graphics.Color.blue(color) * factor).toInt().coerceIn(0, 255)
+    )
+
     /** 彩虹 16 色（亮色系，1.0.9 从 7 色扩到 16 色：按色相插过渡色，逐字过渡更细腻） */
     private val RAINBOW_COLORS = intArrayOf(
         android.graphics.Color.parseColor("#FF6B6B"), // 亮红
@@ -61,6 +97,9 @@ object LyricStyleHelper {
      * 只把亮度轻微下调（色相/透明度不变）。1.0.8：×0.82。
      */
     private const val ISLAND_UNPLAYED_DIM_FACTOR = 0.82f
+
+    /** 封面渐变两端色至少要差这么多（感知加权 RGB 距离）；差不到就换同色相提亮版做终点。 */
+    private const val MIN_GRADIENT_DISTANCE = 48
 
     private fun dimRgbKeepAlpha(color: Int, factor: Float): Int = android.graphics.Color.argb(
         android.graphics.Color.alpha(color),
@@ -157,20 +196,38 @@ object LyricStyleHelper {
             val darkColors = palette?.second
             val dominant = lightColors?.firstOrNull()
             val backdrop = darkColors?.firstOrNull()
-            if (dominant != null) {
+            // 上游 HyperLyric 的取色选择：深色底用 palette.second（onBlackBackground），
+            // 浅色底用 palette.first（onWhiteBackground）。超级岛/状态栏歌词都在深色底上，
+            // 所以取黑底适配色板；拿不到时退回原始代表色。
+            val blackPalette = if (useCoverColor) {
+                if (artworkRequest != null) {
+                    CoverColorHelper.getCachedBlackColors(useCoverGradient, artworkRequest)
+                } else {
+                    colorSession?.let {
+                        CoverColorHelper.getCachedBlackColors(useCoverGradient, it)
+                    }
+                }
+            } else {
+                null
+            }
+            val onDark = blackPalette?.firstOrNull() ?: dominant
+            if (onDark != null) {
                 // 对齐老词幕 2.9.78（SuperIslandConfig.buildLyricViewStyle）：
                 // 封面取色 → 高亮/主色 = 封面主色原样（不提亮不暗化，贴近封面原色）；
                 // 背景 = 主色 70% 半透明（alpha×0.7，色相/亮度不变）——用透明度区分播放进度。
-                // 此前 V3 用提亮 V=1.0 做高亮 + 暗化 0.35 做背景，偏离封面原色、
-                // 深色封面下背景黑化看不清 → 替换为老词幕做法。
-                if (useCoverGradient && lightColors != null && lightColors.size > 1) {
-                    primaryColors = lightColors
-                    bgColors = lightColors.map { withAlphaScale(it, 0.7f) }.toIntArray()
-                    hlColors = lightColors
+                // 深色底上的"原色"按上游改用 onBlackBackground 适配版（提亮到够看），
+                // 直接用原始代表色时深色封面会糊在黑底上。
+                if (useCoverGradient && blackPalette != null && blackPalette.size > 1) {
+                    // 渐变 = 一条从 A 色到 B 色的平滑过渡，只给两端色。
+                    // 之前把 4 个代表色全塞进色带，行内会出现 3 个硬拐点，看着是四段色块不是渐变。
+                    val ends = gradientEnds(blackPalette)
+                    primaryColors = ends
+                    bgColors = ends.map { withAlphaScale(it, 0.7f) }.toIntArray()
+                    hlColors = ends
                 } else {
-                    primaryColors = intArrayOf(dominant)              // 无逐字/标题 -> 封面占优色(原样)
-                    bgColors = intArrayOf(withAlphaScale(dominant, 0.7f)) // 未唱到 -> 主色 70% 半透明
-                    hlColors = intArrayOf(dominant)                   // 已唱到 -> 封面占优色(原样)
+                    primaryColors = intArrayOf(onDark)              // 无逐字/标题 -> 封面占优色
+                    bgColors = intArrayOf(withAlphaScale(onDark, 0.7f)) // 未唱到 -> 主色 70% 半透明
+                    hlColors = intArrayOf(onDark)                   // 已唱到 -> 封面占优色
                 }
             } else {
                 primaryColors = intArrayOf(Color.WHITE)

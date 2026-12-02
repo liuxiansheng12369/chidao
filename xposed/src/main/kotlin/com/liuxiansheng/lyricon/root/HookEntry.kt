@@ -39,6 +39,7 @@ import com.liuxiansheng.lyricon.hyper.root.island.renderer.IslandContentUpdateCo
 import com.liuxiansheng.lyricon.hyper.root.island.sizing.IslandCompactModeController
 import com.liuxiansheng.lyricon.hyper.root.statusbar.StatusBarLyricHooker
 import com.liuxiansheng.lyricon.hyper.root.mediacard.aod.AodMediaLyricHooker
+import com.liuxiansheng.lyricon.hyper.root.mediacard.aod.AodProbe
 import com.liuxiansheng.lyricon.hyper.root.plugin.PluginRuntime
 import com.liuxiansheng.lyricon.hyper.root.source.LyriconSource
 import com.liuxiansheng.lyricon.hyper.root.source.RootLyricSink
@@ -594,6 +595,12 @@ open class HookEntry : XposedModule() {
                     .onFailure { e -> HookLogger.e(TAG, "息屏歌词 hook 注册失败", e) }
                 runCatching { AodMediaLyricHooker.hookDozeHost(this, cl) }
                     .onFailure { e -> HookLogger.e(TAG, "DozeServiceHost hook 注册失败", e) }
+                // 测试工程：把 AOD/Doze 相关真实方法打到日志，供确定落点
+                runCatching { AodProbe.dump(this, cl) }
+                    .onFailure { e -> HookLogger.e(TAG, "AOD 探测失败", e) }
+                // 测试工程：接官方 scheduleTimeTick 与 fireAodStateInternal
+                runCatching { AodMediaLyricHooker.hookAodInternals(this, cl) }
+                    .onFailure { e -> HookLogger.e(TAG, "AOD 内部实例 hook 注册失败", e) }
             }
 
             lyriconSource.initialize(app, prefs)

@@ -30,8 +30,9 @@ class StatusBarQuickSetReceiver : BroadcastReceiver() {
 
         val key = intent.getStringExtra(EXTRA_KEY) ?: return
         if (key !in ALLOWED_KEYS) return
-        // 主设置的颜色语义键要写进主 prefs 文件，其余写状态栏独立 prefs
-        val target = if (key in MASTER_KEYS) MasterPrefs else StatusBarPrefs
+        // 2026-12-01：状态栏与超级岛配色彻底分开，这里一律写状态栏独立 prefs，
+        // 不允许任何键落到主设置文件（否则改这边会带动超级岛）。
+        val target = StatusBarPrefs
         when (intent.getStringExtra(EXTRA_TYPE)) {
             TYPE_INT -> {
                 if (!intent.hasExtra(EXTRA_INT)) return
@@ -69,14 +70,10 @@ class StatusBarQuickSetReceiver : BroadcastReceiver() {
             "key_hook_status_bar_lyric_invert_enabled",
             "key_hook_status_bar_lyric_adjust_width_for_super_island",
             "key_hook_status_bar_lyric_hide_on_lock_screen",
-            "key_hook_text_color_style",
-            "key_hook_text_color",
         )
 
-        /** 主设置的颜色语义键（写主 prefs 文件，状态栏与超级岛共用一套配色） */
-        private val MASTER_KEYS = setOf(
-            "key_hook_text_color_style",
-            "key_hook_text_color",
-        )
+        // 2026-12-01：原 MASTER_KEYS（key_hook_text_color_style / key_hook_text_color）
+        // 已删除。这两个是超级岛的主设置键，写进去会让两边配色串在一起；
+        // 状态栏的配色统一走 key_hook_status_bar_lyric_text_color / _rainbow_enabled / _cover_color_enabled。
     }
 }
